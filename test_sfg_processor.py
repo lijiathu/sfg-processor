@@ -1,6 +1,8 @@
 import inspect
 import os
 import glob
+import shutil
+from pathlib import Path
 
 import pytest
 import numpy as np
@@ -8,6 +10,12 @@ from sfg_processor import (
     parse_filename, wavelength_to_ir, scan_folder, read_sfg_data, get_sample_names,
     process_experiment, scan_experiment_folders, JobCancelled, _multi_peak_fit
 )
+
+# Synthetic Andor .sif fixtures (real DU971/Solis header structure, synthetic
+# data block + calibration): signal = 1000+10i counts, λ(x) = 600+0.03x;
+# background variant = 500+5i counts. See tests/README note.
+SIF_SIG = Path(__file__).parent / "tests" / "test_spectrum.sif"
+SIF_BG = Path(__file__).parent / "tests" / "test_spectrum_bg.sif"
 
 
 def _write_spectrum(fpath, vis=1030.0, lo=3000, hi=3800, n=120, scale=1.0):
@@ -112,6 +120,21 @@ class TestScanFolder:
         assert "quartz_3200_Purge_NoVis" in stems
         assert len(result) == 2
 
+    def test_finds_asc_files(self, tmp_path):
+        # Andor .asc export: tab-separated, trailing whitespace per row
+        (tmp_path / "quartz_3400_NoPurge.asc").write_text("618.2\t2433 \n618.3\t2387 \n")
+        (tmp_path / "quartz_3400_NoPurge_NoVis.asc").write_text("618.2\t100 \n618.3\t101 \n")
+        result = scan_folder(str(tmp_path))
+        stems = sorted(r["stem"] for r in result)
+        assert stems == ["quartz_3400_NoPurge", "quartz_3400_NoPurge_NoVis"]
+        bg = [r for r in result if r["is_background"]][0]
+        assert bg["sample"] == "quartz" and bg["wave"] == 3400
+        assert bg["flags"] == ["NoPurge"]
+        # and the reader parses tab-separated with trailing blanks
+        df = read_sfg_data(str(tmp_path / "quartz_3400_NoPurge.asc"))
+        assert list(df.columns) == ["SFG_nm", "Intensity"]
+        assert df["Intensity"].tolist() == [2433.0, 2387.0]
+
     def test_recursive_scan(self, tmp_path):
         subdir = tmp_path / "sub"
         subdir.mkdir()
@@ -131,6 +154,36 @@ class TestScanFolder:
     def test_empty_folder_raises(self, tmp_path):
         with pytest.raises(FileNotFoundError):
             scan_folder(str(tmp_path))
+
+    def test_finds_sif_files(self, tmp_path):
+        shutil.copy(SIF_SIG, tmp_path / "quartz_3400_NoPurge.sif")
+        result = scan_folder(str(tmp_path))
+        assert len(result) == 1
+        assert result[0]["path"].endswith(".sif")
+
+    def test_duplicate_stem_prefers_sif(self, tmp_path):
+        # camera original .sif next to its Solis .asc export → keep .sif only
+        shutil.copy(SIF_SIG, tmp_path / "quartz_3400_NoPurge.sif")
+        (tmp_path / "quartz_3400_NoPurge.asc").write_text("600.03 1000\n648.0 16990\n")
+        with pytest.warns(UserWarning, match="[Dd]uplicate stem"):
+            result = scan_folder(str(tmp_path))
+        assert len(result) == 1
+        assert result[0]["path"].endswith(".sif")
+
+    def test_bgsub_derived_skipped_when_raw_present(self, tmp_path):
+        (tmp_path / "quartz_3400_NoPurge.txt").write_text("600.0 100\n648.0 200\n")
+        (tmp_path / "quartz_3400_NoPurge_NoVis.txt").write_text("600.0 10\n648.0 20\n")
+        (tmp_path / "quartz_3400_NoPurge_BGsub.txt").write_text("600.0 90\n648.0 180\n")
+        with pytest.warns(UserWarning, match="derived"):
+            result = scan_folder(str(tmp_path))
+        stems = sorted(r["stem"] for r in result)
+        assert stems == ["quartz_3400_NoPurge", "quartz_3400_NoPurge_NoVis"]
+
+    def test_bgsub_kept_when_no_raw_counterpart(self, tmp_path):
+        (tmp_path / "quartz_3400_NoPurge_BGsub.txt").write_text("600.0 90\n648.0 180\n")
+        result = scan_folder(str(tmp_path))
+        assert len(result) == 1
+        assert result[0]["stem"] == "quartz_3400_NoPurge_BGsub"
 
     def test_get_sample_names(self, tmp_path):
         (tmp_path / "quartz_3200.txt").write_text("1.0 100\n")
@@ -157,6 +210,31 @@ class TestReadSfgData:
         fpath.write_text("799.3   650\n799.0   645\n")
         df = read_sfg_data(str(fpath))
         assert len(df) == 2
+
+    def test_reads_sif_with_calibration(self):
+        df = read_sfg_data(str(SIF_SIG))
+        assert list(df.columns) == ["SFG_nm", "Intensity"]
+        assert len(df) == 1600
+        assert df["Intensity"].iloc[0] == 1000.0
+        assert df["Intensity"].iloc[-1] == 16990.0
+        assert df["SFG_nm"].iloc[0] == pytest.approx(600.03)
+        assert df["SFG_nm"].iloc[-1] == pytest.approx(648.0)
+
+    def test_process_experiment_on_sif_pair(self, tmp_path):
+        # full pipeline on .sif originals: cleaned = (1000+10i) - (500+5i)
+        # = 500+5i for both samples → normalised ratio ≈ 1 everywhere
+        for s in ("quartz", "water"):
+            shutil.copy(SIF_SIG, tmp_path / f"{s}_3400_NoPurge.sif")
+            shutil.copy(SIF_BG, tmp_path / f"{s}_3400_NoPurge_NoVis.sif")
+        excel = process_experiment(str(tmp_path), "quartz", lambda_vis=1030.0,
+                                   x_ranges=[(5000, 7000)])
+        assert os.path.isfile(excel)
+        import pandas as pd
+        m = pd.read_excel(excel, sheet_name="Matched_norm")
+        ratio = m["water_normalized"].values
+        finite = ratio[np.isfinite(ratio)]
+        assert len(finite) == 1600
+        assert np.allclose(finite, 1.0, rtol=1e-5)
 
 
 class TestProcessExperiment:

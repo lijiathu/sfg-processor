@@ -264,7 +264,7 @@
       <!-- LEFT: controls -->
       <div class="col-controls">
         <h2 class="section-title" data-i18n="t_setup_title">Setup</h2>
-        <p class="section-sub" data-i18n="t_setup_sub">Select a .txt data folder, then set the range(s) to plot.</p>
+        <p class="section-sub" data-i18n="t_setup_sub">Select a data folder (.sif/.asc/.txt), then set the range(s) to plot.</p>
 
         <div class="field">
           <label data-i18n="t_lbl_folder">Data Folder</label>
@@ -370,7 +370,7 @@ const I18N = {
   en:{
     t_app_title:"Sum-Frequency Atelier", t_app_kicker:"SFG Vibrational · Spectrum Studio",
     t_help:"? Help", t_lang:"中文",
-    t_setup_title:"Setup", t_setup_sub:"Select a .txt data folder, then set the range(s) to plot.",
+    t_setup_title:"Setup", t_setup_sub:"Select a data folder (.sif/.asc/.txt), then set the range(s) to plot.",
     t_lbl_folder:"Data Folder", t_ph_folder:"Click to select, or paste a path…", t_select:"Select",
     t_lbl_ref:"Reference", t_ref_first:"— Select a folder first —",
     t_lbl_vis:"Visible λ", t_nm:"nm",
@@ -394,7 +394,7 @@ const I18N = {
   zh:{
     t_app_title:"和频光谱工坊", t_app_kicker:"SFG 振动光谱 · 光谱工作室",
     t_help:"? 说明", t_lang:"EN",
-    t_setup_title:"设置", t_setup_sub:"选择 .txt 数据文件夹，再设置要绘图的波数段。",
+    t_setup_title:"设置", t_setup_sub:"选择数据文件夹（.sif/.asc/.txt），再设置要绘图的波数段。",
     t_lbl_folder:"数据文件夹", t_ph_folder:"点击右侧选择，或直接粘贴路径…", t_select:"选择",
     t_lbl_ref:"标准样品", t_ref_first:"— 请先选择文件夹 —",
     t_lbl_vis:"可见光 λ", t_nm:"nm",
@@ -432,8 +432,8 @@ const HELP = {
   zh:`<h3>使用说明</h3>
     <h4>1. 数据准备</h4>
     <ul>
-      <li>文件必须是 <b>.txt</b>，两列空白分隔：<b>波长(nm)</b> 与 <b>强度</b>。</li>
-      <li>命名格式：<code>样品名_波数_标志.txt</code>，例：<code>Water_3200_Purge.txt</code>（样品=Water，波数=3200）</li>
+      <li>支持 <b>.txt</b>（两列空白分隔：波长 nm 与强度）、<b>.asc</b>（Andor Solis 导出）和 <b>.sif</b>（Andor 相机原始文件，波长定标自动从文件头读取）。</li>
+      <li>命名格式：<code>样品名_波数_标志.txt</code>，例：<code>Water_3200_Purge.txt</code> / <code>Water_3200_Purge.sif</code>（样品=Water，波数=3200）</li>
       <li>文件名含 <code>NoVis</code> 的自动作为<b>背景</b>，例：<code>Water_3200_Purge_NoVis.txt</code></li>
       <li>样品名可含下划线/连字符，但<b>不要用纯数字</b>（否则被当成波数）。</li>
     </ul>
@@ -442,7 +442,8 @@ const HELP = {
       <li>一个文件夹放：<b>1 个标准样品</b>（如 quartz）+ <b>若干测试样品</b>。</li>
       <li>标准样品做归一化分母，一个可归一化多个测试样品，无需复制。</li>
       <li>支持子文件夹嵌套，递归扫描。</li>
-      <li><b>多文件夹模式</b>：所选文件夹本身没有 .txt、数据都在直接子文件夹里时，每个子文件夹作为<b>独立实验</b>（各含参考+样品），自动识别各自的参考（预览里可改），结果分别写入<b>各子文件夹自己的</b> <code>processed/</code>。</li>
+      <li><b>同名多格式</b>：同一测量同时存在 .sif/.asc/.txt 时只取优先级最高的（.sif &gt; .asc &gt; .txt）；原始数据存在时自动跳过 Solis 派生的 <code>*_BGsub</code> 导出。</li>
+      <li><b>多文件夹模式</b>：所选文件夹本身没有数据文件、数据都在直接子文件夹里时，每个子文件夹作为<b>独立实验</b>（各含参考+样品），自动识别各自的参考（预览里可改），结果分别写入<b>各子文件夹自己的</b> <code>processed/</code>。</li>
     </ul>
     <h4>3. 操作步骤</h4>
     <ol>
@@ -471,17 +472,17 @@ const HELP = {
     </ul>
     <h4>6. 常见问题</h4>
     <ul>
-      <li><b>没识别到样品</b> → 检查文件名是否符合 <code>样品名_波数_标志.txt</code>。</li>
+      <li><b>没识别到样品</b> → 检查文件名是否符合 <code>样品名_波数_标志</code> 命名。</li>
       <li><b>提示需要标准样品</b> → 至少 1 个标准样品 + 1 个测试样品。</li>
       <li><b>多文件夹没出结果</b> → 子文件夹需同时含参考样品和测试样品，缺参考的会被跳过并提示。</li>
-      <li><b>图片不显示</b> → 确认是有效 .txt 两列格式。</li>
+      <li><b>图片不显示</b> → .txt/.asc 确认是有效两列格式；.sif 需在 Solis 里做过波长定标。</li>
       <li><b>拟合不好</b> → 手填更准的峰位再重新拟合，或增删峰数量；不需要拟合时直接关掉 χ² 拟合开关。</li>
     </ul>`,
   en:`<h3>How to use</h3>
     <h4>1. Data preparation</h4>
     <ul>
-      <li>Files must be <b>.txt</b>, two whitespace-separated columns: <b>wavelength (nm)</b> and <b>intensity</b>.</li>
-      <li>Naming: <code>sample_wavenumber_flags.txt</code>, e.g. <code>Water_3200_Purge.txt</code> (sample=Water, wavenumber=3200).</li>
+      <li>Supported formats: <b>.txt</b> (two whitespace-separated columns: wavelength nm + intensity), <b>.asc</b> (Andor Solis export) and <b>.sif</b> (Andor camera original; the wavelength axis is read from the calibration embedded in the file).</li>
+      <li>Naming: <code>sample_wavenumber_flags.txt</code>, e.g. <code>Water_3200_Purge.txt</code> / <code>Water_3200_Purge.sif</code> (sample=Water, wavenumber=3200).</li>
       <li>A filename containing <code>NoVis</code> is auto-treated as the <b>background</b>, e.g. <code>Water_3200_Purge_NoVis.txt</code>.</li>
       <li>Sample names may contain underscores/hyphens, but <b>not be purely numeric</b> (else read as the wavenumber).</li>
     </ul>
@@ -490,7 +491,8 @@ const HELP = {
       <li>Put in one folder: <b>1 reference sample</b> (e.g. quartz) + <b>several test samples</b>.</li>
       <li>The reference is the normalisation denominator; one reference can normalise many test samples — no copying needed.</li>
       <li>Subfolders are scanned recursively.</li>
-      <li><b>Multi-folder mode</b>: when the picked folder itself holds no .txt and the data sits in immediate subfolders, each subfolder becomes an <b>independent experiment</b> (own reference + sample), references auto-detected (adjustable in the preview), and results are written into <b>each subfolder's own</b> <code>processed/</code>.</li>
+      <li><b>Duplicate formats</b>: when one measurement exists as .sif/.asc/.txt at once, only the highest-priority file is used (.sif &gt; .asc &gt; .txt); Solis-derived <code>*_BGsub</code> exports are skipped when the raw file is present.</li>
+      <li><b>Multi-folder mode</b>: when the picked folder itself holds no data files and the data sits in immediate subfolders, each subfolder becomes an <b>independent experiment</b> (own reference + sample), references auto-detected (adjustable in the preview), and results are written into <b>each subfolder's own</b> <code>processed/</code>.</li>
     </ul>
     <h4>3. Steps</h4>
     <ol>

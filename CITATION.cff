@@ -4,7 +4,7 @@ title: "SFG Processor: a desktop tool for batch Sum-Frequency Generation spectro
 abstract: >-
   A desktop application (Flask + web UI, packaged as a standalone Windows
   executable) for batch-processing Sum-Frequency Generation (SFG) vibrational
-  spectra. It reads plain .txt exports,
+  spectra. It reads Andor .sif camera originals, .asc and .txt exports,
   subtracts NoVis backgrounds, normalises test samples against a reference
   (e.g. quartz), and renders publication-style scatter-with-fit figures.
 authors:
@@ -20,8 +20,8 @@ keywords:
   - "spectroscopy"
 license: MIT
 type: software
-version: 1.5.0
-date-released: "2026-08-27"
+version: 1.6.0
+date-released: "2026-11-23"
 preferred-citation:
   type: software
   title: "SFG Processor"

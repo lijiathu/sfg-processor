@@ -24,7 +24,8 @@ import webbrowser
 from flask import Flask, jsonify, request, send_file, abort
 
 from sfg_processor import (scan_folder, get_sample_names, process_experiment,
-                           scan_experiment_folders, parse_filename, JobCancelled)
+                           scan_experiment_folders, parse_filename, JobCancelled,
+                           DATA_EXTENSIONS)
 
 
 # --------------------------------------------------------------------------- #
@@ -126,12 +127,13 @@ def api_scan():
     if not folder or not os.path.isdir(folder):
         return jsonify({"error": "Folder not found; check the path."}), 400
 
-    # mode detection: parseable data .txt directly in the picked folder → one
-    # experiment; data only in immediate subfolders → one experiment per
-    # subfolder.  A stray notes/readme .txt must NOT flip the mode (it parses
-    # to no sample and would silently merge independent experiments).
+    # mode detection: parseable data files (.sif/.asc/.txt) directly in the
+    # picked folder → one experiment; data only in immediate subfolders → one
+    # experiment per subfolder.  A stray notes/readme .txt must NOT flip the
+    # mode (it parses to no sample and would silently merge independent
+    # experiments).
     def _is_data_txt(fname):
-        if not fname.lower().endswith(".txt"):
+        if not fname.lower().endswith(DATA_EXTENSIONS):
             return False
         try:
             parse_filename(os.path.splitext(os.path.basename(fname))[0])

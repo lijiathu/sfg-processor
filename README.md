@@ -4,12 +4,12 @@
 
 **A desktop tool for batch Sum-Frequency Generation (SFG) vibrational spectroscopy data processing.**
 
-Read `.txt` spectra exports · auto-detect reference & samples · background subtraction · reference normalisation · publication-style scatter-with-fit figures.
+Read `.sif`/`.asc`/`.txt` spectra · auto-detect reference & samples · background subtraction · reference normalisation · publication-style scatter-with-fit figures.
 
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Python](https://img.shields.io/badge/python-3.8+-blue.svg)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)
-![Status](https://img.shields.io/badge/status-v1.5.0-success.svg)
+![Status](https://img.shields.io/badge/status-v1.6.0-success.svg)
 
 **English** · [简体中文](README.zh-CN.md)
 
@@ -27,7 +27,7 @@ Read `.txt` spectra exports · auto-detect reference & samples · background sub
 
 ## ✨ Features
 
-- **Reads `.txt` spectra** — whitespace-separated two-column exports (wavelength, intensity).
+- **Reads `.sif`, `.asc` and `.txt` spectra** — Andor camera originals (`.sif`, wavelength calibration read from the file header), Solis ASCII exports (`.asc`) and plain two-column exports (`.txt`). When the same measurement exists in several formats only the highest-priority one (`.sif` > `.asc` > `.txt`) is used, and Solis-derived `*_BGsub` files are skipped when the raw file is present.
 - **One-click batch processing** — point it at a single experiment folder. It recursively finds every sample, matches each `NoVis` background, and normalises all test samples against **one shared reference** (e.g. quartz). No more copying reference files around.
 - **Multi-folder batches** — a parent folder holding one experiment per subfolder is processed in a single run: each subfolder's reference is auto-detected (`quartz` preferred, changeable), and its `processed/` output lands right next to its data.
 - **Wavenumber-matched normalisation** — if a test sample was measured at wavenumbers the reference lacks, those wavenumbers are excluded from the normalisation automatically (original data untouched); a final `Matched_norm` sheet lists, per test sample: wavenumber · matched sample sum · matched reference sum · normalised value.
@@ -98,6 +98,7 @@ Files are parsed automatically as `{sample}_{wavenumber}_{flags}.txt`:
 - The **first purely-numeric token** is the wavenumber; everything before it is the sample name (underscores and hyphens allowed).
 - A filename containing `NoVis` is treated as the background for that sample/wavenumber.
 - One reference sample can normalise many test samples in the same folder.
+- Accepted extensions: `.txt`, `.asc` (Andor Solis export), `.sif` (Andor camera original — the wavelength axis comes from the calibration stored in the file, so you can process the contents of the acquisition PC directly). Same stem in several formats → the highest priority one is kept (`.sif` > `.asc` > `.txt`); Solis `*_BGsub` exports are skipped when the raw measurement is present.
 
 ## 🏗 Build the executable yourself
 
@@ -125,7 +126,7 @@ sfg-processor/
 ## 🔬 How it works
 
 ```
-.txt  →  recursive scan + filename parse
+.sif/.asc/.txt  →  recursive scan + filename parse
             →  SFG wavelength  →  IR wavenumber (ν = 1e7·(1/λ_SFG − 1/λ_vis))
             →  subtract matching NoVis background
             →  sum denoised components per sample

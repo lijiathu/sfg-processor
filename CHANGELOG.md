@@ -4,6 +4,23 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] — 2026-11-23
+
+### Added
+- **Andor `.sif` camera originals are read directly** — the wavelength axis
+  comes from the calibration polynomial embedded in the file header, so the
+  acquisition PC's output folder can be processed without exporting ASCII.
+  The pure-Python `sif_parser` (MIT, fujiisoup/sif_parser) is now vendored
+  at `sif_parser/` — no extra pip dependency.
+- **Andor `.asc` Solis exports** are accepted (tab-separated, trailing
+  whitespace tolerated).
+
+### Changed
+- Duplicate handling: when the same stem exists in several formats
+  (`.sif`/`.asc`/`.txt`) only the highest-priority file is kept
+  (`.sif` > `.asc` > `.txt`); Solis-derived `*_BGsub` files are skipped
+  when the raw measurement is present — a measurement is never counted twice.
+
 ## [1.5.0] — 2026-08-27
 
 ### Changed

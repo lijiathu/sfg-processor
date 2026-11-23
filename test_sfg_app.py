@@ -71,6 +71,27 @@ class TestScanModes:
         assert r["mode"] == "multi"
         assert r["folders"][0]["name"] == "3200"
 
+    def test_asc_files_detected_single_mode(self, client, tmp_path):
+        """Andor .asc exports in the picked folder are treated as data."""
+        (tmp_path / "quartz_3400_NoPurge.asc").write_text("618.2\t2433 \n618.3\t2387 \n")
+        (tmp_path / "quartz_3400_NoPurge_NoVis.asc").write_text("618.2\t100 \n618.3\t101 \n")
+        (tmp_path / "water_3400_NoPurge.asc").write_text("618.2\t500 \n618.3\t510 \n")
+        (tmp_path / "water_3400_NoPurge_NoVis.asc").write_text("618.2\t90 \n618.3\t91 \n")
+        r = client.post("/api/scan", json={"folder": str(tmp_path)}).get_json()
+        assert r["mode"] == "single"
+        assert set(r["samples"]) == {"quartz", "water"}
+
+    def test_sif_files_detected_single_mode(self, client, tmp_path):
+        """Andor .sif camera originals in the picked folder are treated as data."""
+        import shutil
+        from pathlib import Path
+        sif = Path(__file__).parent / "tests" / "test_spectrum.sif"
+        for s in ("quartz", "water"):
+            shutil.copy(sif, tmp_path / f"{s}_3400_NoPurge.sif")
+        r = client.post("/api/scan", json={"folder": str(tmp_path)}).get_json()
+        assert r["mode"] == "single"
+        assert set(r["samples"]) == {"quartz", "water"}
+
     def test_scan_error_on_missing_folder(self, client, tmp_path):
         r = client.post("/api/scan",
                         json={"folder": str(tmp_path / "nope")}).get_json()

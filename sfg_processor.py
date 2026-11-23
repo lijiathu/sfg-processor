@@ -14,6 +14,25 @@ class JobCancelled(Exception):
     """Raised inside the pipeline when the user requested cancellation."""
 
 
+try:
+    import sif_parser
+except ImportError:  # optional at runtime; only .sif reading needs it
+    sif_parser = None
+
+
+# Accepted spectrum file extensions: plain two-column exports (.txt), Andor
+# camera ASCII exports (.asc) and Andor camera raw files (.sif).  .txt/.asc
+# are whitespace/tab-separated wavelength + intensity with no header; .sif is
+# parsed with sif_parser (data block + wavelength calibration polynomial).
+# Order = priority when the same stem exists in several formats (.sif wins:
+# it is the camera original, .asc/.txt are Solis exports of it).
+DATA_EXTENSIONS = (".sif", ".asc", ".txt")
+
+# Filename flag marking a Solis-derived file (background already subtracted
+# in software).  Such files are skipped when the raw counterpart exists.
+_DERIVED_FLAGS = {"bgsub"}
+
+
 def parse_filename(fn_stem):
     """
     Parse SFG filename: {sample}_{wavenumber}_{flag1}_{flag2}_...
@@ -52,17 +71,41 @@ def wavelength_to_ir(sfg_nm, lambda_vis_nm=1030.0):
 
 
 def scan_folder(folder_path):
-    """Recursively scan folder for .txt files, return metadata list."""
-    all_txt = []
+    """Recursively scan folder for spectrum files, return metadata list.
+
+    Accepts .sif/.asc/.txt (case-insensitive).  When the same stem exists in
+    several formats (e.g. camera original .sif next to its Solis .asc export)
+    only the highest-priority one is kept, so a measurement is never counted
+    twice.  Solis-derived ``*_BGsub`` files are skipped when the raw
+    counterpart for the same sample/wavenumber is present.
+    """
+    prio = {ext: i for i, ext in enumerate(DATA_EXTENSIONS)}
+    by_stem = {}  # stem -> (priority, path)
     for root, dirs, files in os.walk(folder_path):
         for f in files:
-            if f.endswith(".txt"):
-                all_txt.append(os.path.join(root, f))
-    if not all_txt:
-        raise FileNotFoundError("No .txt files found; check the path.")
+            ext = "." + f.rsplit(".", 1)[-1].lower() if "." in f else ""
+            if ext not in prio:
+                continue
+            stem = f[: -len(ext)] if ext else f
+            cand = os.path.join(root, f)
+            prev = by_stem.get(stem)
+            if prev is None or prio[ext] < prev[0]:
+                if prev is not None:
+                    warnings.warn(
+                        f"Duplicate stem '{stem}': keeping {cand}, "
+                        f"skipping {prev[1]} (extension priority .sif > .asc > .txt)")
+                by_stem[stem] = (prio[ext], cand)
+            else:
+                warnings.warn(
+                    f"Duplicate stem '{stem}': keeping {prev[1]}, skipping {cand} "
+                    f"(extension priority .sif > .asc > .txt)")
+
+    if not by_stem:
+        raise FileNotFoundError(
+            "No .sif/.asc/.txt spectrum files found; check the path.")
+
     meta_list = []
-    for fpath in all_txt:
-        stem = Path(fpath).stem
+    for stem, (_p, fpath) in by_stem.items():
         try:
             sample, wave, flags, is_bg = parse_filename(stem)
         except ValueError as e:
@@ -72,7 +115,24 @@ def scan_folder(folder_path):
             "stem": stem, "path": fpath, "sample": sample,
             "wave": wave, "flags": flags, "is_background": is_bg,
         })
-    return meta_list
+
+    # Drop Solis-derived BGsub files whose raw counterpart exists — the raw
+    # file (with its own NoVis background) is what the pipeline wants; the
+    # BGsub export would otherwise re-appear as a second signal column.
+    has_raw = {(m["sample"], m["wave"]) for m in meta_list
+               if not m["is_background"]
+               and not _DERIVED_FLAGS.intersection(f.lower() for f in m["flags"])}
+    kept = []
+    for m in meta_list:
+        derived = _DERIVED_FLAGS.intersection(f.lower() for f in m["flags"])
+        if derived and not m["is_background"] and (m["sample"], m["wave"]) in has_raw:
+            warnings.warn(
+                f"Skipping derived file {m['stem']} (flag "
+                f"{sorted(derived)}): raw measurement for {m['sample']} @ "
+                f"{m['wave']} already present")
+            continue
+        kept.append(m)
+    return kept
 
 
 def get_sample_names(meta_list):
@@ -81,10 +141,10 @@ def get_sample_names(meta_list):
 
 
 def scan_experiment_folders(parent_path):
-    """Immediate subfolders of ``parent_path`` that contain parseable .txt data.
+    """Immediate subfolders of ``parent_path`` that contain parseable spectrum data (.sif/.asc/.txt).
 
     Multi-folder mode: each such subfolder is one independent experiment
-    (its own samples + its own reference). Subfolders without .txt files are
+    (its own samples + its own reference). Subfolders without data files are
     ignored. Returns a list of {name, path, samples} sorted by folder name.
     """
     entries = []
@@ -100,11 +160,43 @@ def scan_experiment_folders(parent_path):
     return entries
 
 
-def read_sfg_data(fpath):
-    """Read a single SFG .txt data file, return DataFrame (SFG_nm, Intensity).
+def _read_sif(fpath):
+    """Read an Andor .sif camera file → DataFrame (SFG_nm, Intensity).
 
-    Two whitespace-separated columns (wavelength, intensity).
+    Uses sif_parser for the data block.  The wavelength axis comes from the
+    calibration polynomial stored in the file header:
+    λ(x) = c0 + c1·x + c2·x² + c3·x³, x = 1..N (pixel number).
+    Multi-frame / image-mode files are averaged down to one spectrum
+    (mean over all axes except the spectral axis).
     """
+    if sif_parser is None:
+        raise ImportError(
+            "Reading .sif files requires the 'sif-parser' package "
+            "(pip install sif-parser)")
+    data, info = sif_parser.np_open(str(fpath))
+    arr = np.asarray(data, dtype=float)
+    if arr.ndim > 1:
+        arr = arr.reshape(-1, arr.shape[-1]).mean(axis=0)
+    cal = info.get("Calibration_data") if hasattr(info, "get") else None
+    if not cal or len(cal) < 2:
+        raise ValueError(
+            f"{fpath}: .sif file carries no wavelength calibration; "
+            f"calibrate in Solis first or export as .asc/.txt")
+    lam = np.polyval(np.asarray(cal, dtype=float)[::-1],
+                     np.arange(1, len(arr) + 1))
+    return pd.DataFrame({"SFG_nm": lam, "Intensity": arr})
+
+
+def read_sfg_data(fpath):
+    """Read a single spectrum file (.sif/.asc/.txt), return DataFrame
+    (SFG_nm, Intensity).
+
+    .txt/.asc: two whitespace- or tab-separated columns (wavelength,
+    intensity), no header (Andor .asc exports may carry trailing whitespace
+    per row).  .sif: Andor camera original, parsed via ``_read_sif``.
+    """
+    if str(fpath).lower().endswith(".sif"):
+        return _read_sif(fpath)
     df = pd.read_csv(fpath, sep=r"\s+|\t", header=None, engine="python",
                      names=["SFG_nm", "Intensity"])
     df["SFG_nm"] = pd.to_numeric(df["SFG_nm"], errors="coerce")
