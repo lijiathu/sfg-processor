@@ -434,6 +434,7 @@ const HELP = {
     <ul>
       <li>支持 <b>.txt</b>（两列空白分隔：波长 nm 与强度）、<b>.asc</b>（Andor Solis 导出）和 <b>.sif</b>（Andor 相机原始文件，波长定标自动从文件头读取）。</li>
       <li>命名格式：<code>样品名_波数_标志.txt</code>，例：<code>Water_3200_Purge.txt</code> / <code>Water_3200_Purge.sif</code>（样品=Water，波数=3200）</li>
+      <li>测试样品按<b>界面</b>命名：<code>介质1-介质2</code>，按红外光和可见光先后进入的介质顺序排列（光从哪种介质入射，哪种在前）；名称中唯一的小短线“-”就是被测界面（产生 SFG 信号的位置）。例：光从空气射到水面发生反射（汽水界面）→ <code>Air-Water_3400_Purge.txt</code>。</li>
       <li>文件名含 <code>NoVis</code> 的自动作为<b>背景</b>，例：<code>Water_3200_Purge_NoVis.txt</code></li>
       <li>样品名可含下划线/连字符，但<b>不要用纯数字</b>（否则被当成波数）。</li>
     </ul>
@@ -483,6 +484,7 @@ const HELP = {
     <ul>
       <li>Supported formats: <b>.txt</b> (two whitespace-separated columns: wavelength nm + intensity), <b>.asc</b> (Andor Solis export) and <b>.sif</b> (Andor camera original; the wavelength axis is read from the calibration embedded in the file).</li>
       <li>Naming: <code>sample_wavenumber_flags.txt</code>, e.g. <code>Water_3200_Purge.txt</code> / <code>Water_3200_Purge.sif</code> (sample=Water, wavenumber=3200).</li>
+      <li>Name test samples after the <b>interface</b>: <code>medium1-medium2</code>, in the order the IR and visible beams enter the media (the medium they come from first). The single hyphen marks the interface measured — where the SFG signal is generated. Example: beams coming from air and reflecting at a water surface (the air–water interface) → <code>Air-Water_3400_Purge.txt</code>.</li>
       <li>A filename containing <code>NoVis</code> is auto-treated as the <b>background</b>, e.g. <code>Water_3200_Purge_NoVis.txt</code>.</li>
       <li>Sample names may contain underscores/hyphens, but <b>not be purely numeric</b> (else read as the wavenumber).</li>
     </ul>

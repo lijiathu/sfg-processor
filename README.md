@@ -100,6 +100,8 @@ Files are parsed automatically as `{sample}_{wavenumber}_{flags}.txt`:
 - One reference sample can normalise many test samples in the same folder.
 - Accepted extensions: `.txt`, `.asc` (Andor Solis export), `.sif` (Andor camera original — the wavelength axis comes from the calibration stored in the file, so you can process the contents of the acquisition PC directly). Same stem in several formats → the highest priority one is kept (`.sif` > `.asc` > `.txt`); Solis `*_BGsub` exports are skipped when the raw measurement is present.
 
+**Naming test samples — one hyphen marks the interface.** A test sample is named after the interface it measures, `medium1-medium2`, with the two media listed in the order the IR and visible beams enter them (the medium the beams come from comes first). The single hyphen marks the interface being measured — where the SFG signal is generated. Example: beams entering from air and reflecting at a water surface (the air–water interface) → `Air-Water`.
+
 ## 🏗 Build the executable yourself
 
 ```bash
