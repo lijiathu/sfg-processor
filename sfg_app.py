@@ -11,13 +11,24 @@ Serves a single self-contained HTML page and exposes JSON endpoints:
   GET  /file?...     → serve a generated file (image / excel) for preview & download
   GET  /img?...      → serve a figure from the output folder(s) by filename
   POST /api/open     → open a folder in the system file explorer
+  GET  /api/update/check      → compare APP_VERSION with the latest GitHub release
+  POST /api/update/download   → fetch the new program (progress: /api/update/status)
+  POST /api/update/apply     → swap the verified download in and restart
 """
 
 import glob
+import hashlib
+import json
 import os
+import re
 import socket
+import subprocess
 import sys
+import tempfile
 import threading
+import time
+import urllib.error
+import urllib.request
 import warnings
 import webbrowser
 
@@ -48,9 +59,16 @@ def _frontend_path():
 
 
 # --------------------------------------------------------------------------- #
+#  version (shown in the window title and the footer; also used by the update check)
+# --------------------------------------------------------------------------- #
+APP_VERSION = "1.6.0"
+
+
+# --------------------------------------------------------------------------- #
 #  tiny in-memory job state (single-user local tool)
 # --------------------------------------------------------------------------- #
 STATE = {
+    "version": APP_VERSION,
     "current": 0, "total": 5, "message": "Ready",
     "done": True, "busy": False, "error": None, "result": None,
     "cancel_requested": False, "cancelled": False,
@@ -394,6 +412,554 @@ def api_openurl():
     return jsonify({"ok": True})
 
 
+# --------------------------------------------------------------------------- #
+#  in-app update: latest release on GitHub
+#
+#  check  → compare APP_VERSION with the newest published release
+#  download → stream the program's asset, verify it against a published SHA-256
+#  apply  → swap it in for the running program and restart
+#  Nothing touches the running program until a verified download is complete,
+#  and any failure leaves the current version exactly as it was.
+# --------------------------------------------------------------------------- #
+GITHUB_REPO = "lijiathu/sfg-processor"
+GITHUB_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
+ASSET_NAME = "SFG_Processor.exe"      # the asset the updater installs
+CHECKSUM_SUFFIX = ".sha256"           # optional sidecar asset carrying the hash
+
+UPDATE = {  # state of the last check; served by /api/update/status
+    "status": "idle",   # idle | checking | available | downloading | ready | failed | cancelled
+    "current": APP_VERSION, "latest": "", "notes": "", "url": "", "published": "",
+    "size": 0, "received": 0, "error": None,
+    "retrying": 0,       # > 0 while waiting before retry number n (the link dropped)
+    "detail": "",        # technical cause of the last failure (for problem reports)
+    "verified": False,   # the download matched a published SHA-256
+    "demo": False,       # simulated release (web-version preview)
+    "manual": False,     # program folder not writable -> saved to Downloads instead
+    "folder": "",        # where a "manual" download was saved
+    "pending_name": "",  # file name of the downloaded program ("" = nothing on disk)
+}
+_UPD_RELEASE = {}        # release being installed (asset URL, path) — not exposed
+_UPD_CANCEL = threading.Event()
+_UPD_RESP = {"sock": None}   # socket of the running download, so Cancel can unblock it
+_MAIN_WINDOW = [None]   # set by main(); used to close the window after an update
+
+_DEMO_NOTES = (
+    "# SFG Processor (preview)\n\n"
+    "This text stands in for real release notes, so the dialog can be reviewed "
+    "before anything is published.\n\n"
+    "## Added\n- Item shown as a bullet point\n- Another item\n\n"
+    "## Fixed\n- Something small")
+
+
+class UpdateError(Exception):
+    """code: network | rate | http | parse | noasset | stale | verify | download
+    | install | cancelled — the frontend maps these to messages."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def _parse_version(tag):
+    """'v1.6.1' / '1.6.1' -> (1, 6, 1); None for anything that is not x.y[.z]."""
+    m = re.match(r"^\s*[vV]?(\d+)\.(\d+)(?:\.(\d+))?\s*$", tag or "")
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)) if m else None
+
+
+def _frozen():
+    """True when running from the packaged single-file executable."""
+    return hasattr(sys, "_MEIPASS")
+
+
+def _self_exe():
+    """Path of the running program (None when running from source)."""
+    return os.path.abspath(sys.executable) if _frozen() else None
+
+
+def _remove(path):
+    try:
+        if path and os.path.isfile(path):
+            os.remove(path)
+    except OSError:
+        pass
+
+
+def _github_get(url, timeout=10):
+    """GET a GitHub resource (system proxy settings are honoured)."""
+    req = urllib.request.Request(url, headers={
+        "User-Agent": f"SFG-Processor/{APP_VERSION}",
+        "Accept": "application/vnd.github+json",
+    })
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def _latest_release():
+    """Newest published release (pre-releases and drafts are not considered)."""
+    try:
+        rel = json.loads(_github_get(GITHUB_API))
+    except urllib.error.HTTPError as e:
+        raise UpdateError("rate" if e.code in (403, 429) else "http") from None
+    except Exception:
+        raise UpdateError("network") from None
+    ver = _parse_version(rel.get("tag_name"))
+    if not ver:
+        raise UpdateError("parse")
+    assets = rel.get("assets") or []
+    exes = [a for a in assets if (a.get("name") or "").lower().endswith(".exe")]
+    # canonical name first; older releases used a versioned file name
+    asset = next((a for a in exes if a.get("name") == ASSET_NAME), exes[0] if exes else {})
+    side = next((a for a in assets if a.get("name") == asset.get("name", "") + CHECKSUM_SUFFIX), None)
+    return {
+        "latest": ".".join(map(str, ver)),
+        "notes": rel.get("body") or "",
+        "url": rel.get("html_url") or RELEASES_URL,
+        "published": (rel.get("published_at") or "")[:10],
+        "size": int(asset.get("size") or 0),
+        "asset_url": asset.get("browser_download_url"),
+        "digest": asset.get("digest"),
+        "sha_url": side.get("browser_download_url") if side else None,
+        "demo": False,
+    }
+
+
+def _demo_release():
+    """Stand-in for a newer release — web-version preview only."""
+    parts = (list(_parse_version(APP_VERSION)) + [0, 0])[:3]
+    parts[-1] += 1
+    return {"latest": ".".join(map(str, parts)), "notes": _DEMO_NOTES, "url": RELEASES_URL,
+            "published": "", "size": 124556015, "asset_url": "", "digest": None,
+            "sha_url": None, "demo": True}
+
+
+def _expected_sha256(rel):
+    """Published SHA-256 of the asset: a .sha256 sidecar asset, else the API digest."""
+    try:
+        if rel.get("sha_url"):
+            text = _github_get(rel["sha_url"], timeout=15).decode("utf-8", "replace")
+            m = re.search(r"\b([0-9a-fA-F]{64})\b", text)
+            if m:
+                return m.group(1).lower()
+    except Exception:
+        pass
+    d = rel.get("digest") or ""
+    return d.split(":", 1)[1].strip().lower() if d.lower().startswith("sha256:") else None
+
+
+DOWNLOADS_KEY_PATH = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
+DOWNLOADS_VALUE = "{374DE290-123F-4565-9164-39C4925E467B}"     # the "Downloads" shell folder
+
+
+def _downloads_dir():
+    """The user's Downloads folder — it may be redirected away from the default
+    location, so ask the system; the temp folder only as a last resort."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, DOWNLOADS_KEY_PATH) as key:
+            d = os.path.expandvars(winreg.QueryValueEx(key, DOWNLOADS_VALUE)[0])
+        if os.path.isdir(d):
+            return d
+    except Exception:
+        pass
+    d = os.path.join(os.path.expanduser("~"), "Downloads")
+    return d if os.path.isdir(d) else tempfile.gettempdir()
+
+
+def _install_dir():
+    """(folder for the downloaded program, manual?) — next to the running
+    program when that folder is writable; otherwise the Downloads folder, where
+    the user has to replace the program by hand."""
+    exe = _self_exe()
+    if exe:
+        folder = os.path.dirname(exe)
+        if os.access(folder, os.W_OK):
+            return folder, False
+    return _downloads_dir(), True
+
+
+DOWNLOAD_ATTEMPTS = 40       # an interrupted transfer is resumed up to this many times
+DOWNLOAD_GIVE_UP = 4         # ... unless this many tries in a row make no progress
+DOWNLOAD_TIMEOUT = 30        # seconds without any data before a link counts as stalled
+RETRY_PAUSE = 2.0            # seconds between attempts
+
+
+def _file_size(path):
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
+def _sha256_file(path, chunk_size=1 << 20):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(chunk_size), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _pending_name(exe):
+    """Name of the half-downloaded program placed next to the running one."""
+    return os.path.splitext(os.path.basename(exe))[0] + ".download"
+
+
+def _abort_download():
+    """Close the connection of a running download. Whether that wakes a read
+    that is waiting for data depends on the platform (on Windows it does not —
+    there the short read timeout in _download is what makes Cancel prompt)."""
+    sock = _UPD_RESP.get("sock")
+    _UPD_RESP["sock"] = None
+    try:
+        if sock is not None:
+            sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+
+
+DOWNLOAD_POLL = 1.5          # seconds between Cancel checks while waiting for data
+
+
+def _download(url, dest, attempts=DOWNLOAD_ATTEMPTS, timeout=DOWNLOAD_TIMEOUT,
+              poll=DOWNLOAD_POLL):
+    """Fetch url into dest. An interrupted transfer is resumed from the bytes
+    already on disk (HTTP Range) and retried with short pauses, so a flaky link
+    never sends the user back to zero. Returns the number of bytes received.
+
+    Raises UpdateError('cancelled' | 'download'); a PermissionError propagates
+    so the caller can fall back to another folder."""
+    received = _file_size(dest)                  # partial file of an earlier try
+    stalled = 0
+    last_error = None
+    for attempt in range(1, attempts + 1):
+        if _UPD_CANCEL.is_set():
+            raise UpdateError("cancelled")
+        before = received
+        try:
+            headers = {"User-Agent": f"SFG-Processor/{APP_VERSION}"}
+            if received:
+                headers["Range"] = f"bytes={received}-"
+            # the short timeout makes every read return regularly, so Cancel is
+            # noticed even while the link is delivering nothing
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers),
+                                        timeout=poll) as r:
+                resumed = received > 0 and r.status == 206
+                if not resumed:                 # server did not resume: start over
+                    received = 0
+                rest = int(r.headers.get("Content-Length") or 0)
+                if rest:
+                    UPDATE["size"] = received + rest
+                want = received + rest if rest else 0      # 0 = the server did not say
+                UPDATE["received"] = received
+                UPDATE["retrying"] = 0
+                _UPD_RESP["sock"] = getattr(getattr(getattr(r, "fp", None), "raw", None), "_sock", None)
+                last_data = time.time()
+                with open(dest, "ab" if resumed else "wb") as f:
+                    while True:
+                        try:
+                            chunk = r.read(1 << 16)
+                        except (TimeoutError, socket.timeout):   # a quiet moment on the link
+                            if _UPD_CANCEL.is_set():
+                                raise UpdateError("cancelled") from None
+                            if time.time() - last_data > timeout:
+                                raise ConnectionResetError("stalled") from None
+                            continue
+                        if not chunk:
+                            break
+                        if _UPD_CANCEL.is_set():      # every chunk: a slow but steady
+                            raise UpdateError("cancelled")   # link never times out
+                        f.write(chunk)
+                        received += len(chunk)
+                        last_data = time.time()
+                        UPDATE["received"] = received
+            _UPD_RESP["sock"] = None
+            if want and received < want:
+                raise ConnectionResetError("truncated")     # closed early, without an error
+            return received
+        except PermissionError:
+            _UPD_RESP["sock"] = None
+            raise
+        except Exception as e:                     # dropped, stalled, reset ...
+            _UPD_RESP["sock"] = None
+            last_error = e
+            if _UPD_CANCEL.is_set():
+                raise UpdateError("cancelled") from None
+            received = _file_size(dest)
+            UPDATE["received"] = received
+            stalled = stalled + 1 if received == before else 0
+            if attempt == attempts or stalled >= DOWNLOAD_GIVE_UP:
+                break
+            UPDATE["retrying"] = attempt + 1
+            if _UPD_CANCEL.wait(RETRY_PAUSE):
+                raise UpdateError("cancelled")
+    _remove(dest)
+    raise UpdateError("download") from last_error
+
+
+def _update_job(rel):
+    """Background: fetch the new program and verify it (never installs by itself)."""
+    try:
+        if rel.get("demo"):                      # simulated transfer for the preview
+            total = int(rel["size"])
+            seconds = float(os.environ.get("SFG_UPDATE_DEMO_SECONDS", "5") or 5)
+            steps, last = 50, 0
+            for i in range(1, steps + 1):
+                if _UPD_CANCEL.wait(seconds / steps):
+                    raise UpdateError("cancelled")
+                frac = i / steps
+                wobble = 1.0 if i == steps else 0.9 + 0.1 * ((i * 7) % 5) / 4
+                last = max(last, int(total * min(1.0, frac * wobble)))
+                UPDATE["received"] = last
+            UPDATE.update(status="ready", received=total, size=total, retrying=0, verified=True,
+                          manual=False, pending_name="", error=None)
+            return
+
+        expected = _expected_sha256(rel)
+        dest_dir, manual = _install_dir()
+        exe = _self_exe()
+        name = (_pending_name(exe) if exe else
+                f"SFG_Processor_v{rel['latest']}.exe.download")   # half a program must not
+        dest = os.path.join(dest_dir, name)                        # look like a whole one
+        _UPD_RELEASE["pending_path"] = dest
+        try:
+            received = _download(rel["asset_url"], dest)
+        except PermissionError:                  # program folder turned out read-only
+            manual = True
+            dest_dir = _downloads_dir()
+            dest = os.path.join(dest_dir, name)
+            _UPD_RELEASE["pending_path"] = dest
+            received = _download(rel["asset_url"], dest)
+        digest = _sha256_file(dest)
+        size_ok = (not rel["size"]) or received == int(rel["size"])
+        hash_ok = (not expected) or digest == expected
+        if not (size_ok and hash_ok):
+            _remove(dest)                        # a bad partial: the next try starts clean
+            raise UpdateError("verify")
+        if manual:                               # verified: it may carry its real name now
+            dest = os.path.join(dest_dir, f"SFG_Processor_v{rel['latest']}.exe")
+            os.replace(_UPD_RELEASE["pending_path"], dest)
+            name = os.path.basename(dest)
+            _UPD_RELEASE["pending_path"] = dest
+        UPDATE.update(status="ready", received=received, size=received, retrying=0,
+                      verified=bool(expected), manual=manual,
+                      folder=dest_dir if manual else "",
+                      pending_name=name, error=None)
+    except UpdateError as e:
+        partial = _UPD_RELEASE.get("pending_path")
+        if e.code == "cancelled" and partial and not _file_size(partial):
+            _remove(partial)                     # nothing received: leave no empty file behind
+        cause = e.__cause__                      # the exception behind a 'download' failure
+        UPDATE.update(status="cancelled" if e.code == "cancelled" else "failed",
+                      retrying=0,
+                      error=None if e.code == "cancelled" else e.code,
+                      detail=f"{type(cause).__name__}: {cause}" if cause is not None else "")
+    except Exception as e:                        # disk full, ...
+        UPDATE.update(status="failed", error="download", retrying=0,
+                      detail=f"{type(e).__name__}: {e}")
+
+
+def _swap_update(exe, pending):
+    """Replace the program file with the verified download. A running executable
+    may be renamed on Windows but not overwritten, so: program -> program.old,
+    download -> program. Returns the backup path; rolls back on failure."""
+    exe, pending = os.path.abspath(exe), os.path.abspath(pending)
+    backup = os.path.splitext(exe)[0] + ".old" + os.path.splitext(exe)[1]
+    _remove(backup)
+    os.replace(exe, backup)
+    try:
+        os.replace(pending, exe)
+    except Exception:
+        os.replace(backup, exe)                  # put the working program back
+        raise
+    return backup
+
+
+def _remove_update_leftovers(exe=None):
+    """Delete the backup / partial download left behind by an earlier update.
+    Returns the paths that still exist afterwards (empty = clean)."""
+    exe = exe or _self_exe()
+    if not exe:
+        return []
+    stem, ext = os.path.splitext(exe)
+    targets = [stem + ".old" + ext, stem + ".download"]
+    for path in targets:
+        _remove(path)
+    return [p for p in targets if os.path.isfile(p)]
+
+
+def _cleanup_update_leftovers():
+    """Start-up housekeeping. The instance that has just installed this one may
+    still be shutting down — and Windows keeps its (renamed) program file locked
+    until it is gone — so try again for about half a minute before giving up."""
+    for delay in (0, 2, 3, 5, 8, 12):
+        if delay:
+            time.sleep(delay)
+        if not _remove_update_leftovers():
+            return
+
+
+PREVIOUS_PID_VAR = "SFG_UPDATE_PREVIOUS_PID"     # set only when started by an update
+
+
+def _wait_for_process(pid, timeout=30.0):
+    """Block until the process `pid` has exited, or the timeout passes.
+    Returns True when it is gone (or was not running in the first place)."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = kernel32.OpenProcess(0x00100000, False, pid)      # SYNCHRONIZE
+        if not handle:
+            return True                                            # already gone
+        try:
+            return kernel32.WaitForSingleObject(handle, int(timeout * 1000)) == 0  # WAIT_OBJECT_0
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:
+        return False
+
+
+def _start_new_instance(exe):
+    """Start the new program so that it can outlive this one. Returns the
+    Popen object, or None if it could not be started.
+
+    A single-file program runs with PyInstaller's internal variables in its
+    environment (_MEIPASS2 …) telling a freshly started copy "your files are
+    already unpacked in that folder". Inherited, they make the new program run
+    from the OLD program's temp folder instead of unpacking its own — and it
+    dies as soon as the old folder is cleaned up. They are dropped here."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("_MEIPASS", "_PYI_"))}
+    env[PREVIOUS_PID_VAR] = str(os.getppid() or os.getpid())
+    common = dict(cwd=os.path.dirname(exe), env=env, close_fds=True)
+    for flags in (0x00000008 | 0x01000000, 0x00000008):    # DETACHED_PROCESS [+ CREATE_BREAKAWAY_FROM_JOB]
+        try:
+            return subprocess.Popen([exe], creationflags=flags, **common)
+        except OSError:
+            continue                # leaving the old program's job is not permitted: start it plainly
+    return None
+
+
+def _relaunch_and_exit(exe):
+    """Start the new program, then close this one. The new instance waits until
+    this one is gone (see PREVIOUS_PID_VAR), so there is no shell command, no
+    fixed delay and never two windows at once."""
+    _start_new_instance(exe)         # the new program is on disk either way
+
+    def _quit():
+        time.sleep(1.0)                       # let the HTTP response go out first
+        win = _MAIN_WINDOW[0]
+        try:
+            if win is not None:
+                win.destroy()
+        except Exception:
+            pass
+        time.sleep(2.5)                       # watchdog: never leave a zombie behind
+        os._exit(0)
+
+    threading.Thread(target=_quit, daemon=True).start()
+
+
+@app.route("/api/update/check")
+def api_update_check():
+    """Compare the running version with the latest published release.
+
+    `?demo=update|error` simulates the two outcomes so the dialog can be tried
+    in the web version; the packaged program ignores it."""
+    demo = request.args.get("demo", "") if not _frozen() else ""
+    if UPDATE["status"] == "downloading":
+        return jsonify({"ok": False, "error": "busy"}), 409
+    UPDATE.update(status="checking", error=None)
+    try:
+        if demo == "update":
+            rel = _demo_release()
+        elif demo == "error":
+            raise UpdateError("network")
+        else:
+            rel = _latest_release()
+    except UpdateError as e:
+        UPDATE.update(status="idle", error=e.code)
+        return jsonify({"ok": False, "error": e.code})
+    newer = _parse_version(rel["latest"]) > _parse_version(APP_VERSION)
+    if newer and not rel.get("demo") and not rel.get("asset_url"):
+        UPDATE.update(status="idle", error="noasset")   # a new version with nothing to install
+        return jsonify({"ok": False, "error": "noasset"})
+    common = dict(latest=rel["latest"], url=rel["url"], published=rel["published"],
+                  received=0, verified=False, manual=False, folder="",
+                  pending_name="", error=None, demo=bool(rel["demo"]), detail="")
+    if newer:
+        _UPD_RELEASE.clear()
+        _UPD_RELEASE.update(rel)
+        UPDATE.update(status="available", notes=rel["notes"], size=rel["size"], **common)
+    else:
+        UPDATE.update(status="idle", notes="", size=0, **common)
+    return jsonify({"ok": True, "current": APP_VERSION, "latest": rel["latest"],
+                    "has_update": newer, "notes": rel["notes"] if newer else "",
+                    "url": rel["url"], "published": rel["published"],
+                    "size": rel["size"] if newer else 0, "demo": bool(rel["demo"])})
+
+
+@app.route("/api/update/download", methods=["POST"])
+def api_update_download():
+    """Start fetching the program of the release found by the last check."""
+    if UPDATE["status"] in ("downloading", "ready"):
+        return jsonify({"ok": True})
+    # "available", or retrying after a cancelled / failed download of the same release
+    if UPDATE["status"] not in ("available", "cancelled", "failed") or not _UPD_RELEASE:
+        return jsonify({"ok": False, "error": "stale"}), 409
+    rel = dict(_UPD_RELEASE)
+    if not rel.get("pending_path"):
+        # first try for this release: never resume the partial file of an earlier one
+        exe = _self_exe()
+        if exe:
+            _remove(os.path.join(os.path.dirname(exe), _pending_name(exe)))
+        for stale in (f"SFG_Processor_v{rel['latest']}.exe", "SFG_Processor.download"):
+            _remove(os.path.join(_downloads_dir(), stale))
+    _UPD_CANCEL.clear()
+    UPDATE.update(status="downloading", received=0, error=None, retrying=0, detail="",
+                  verified=False, manual=False, folder="", pending_name="")
+    threading.Thread(target=_update_job, args=(rel,), daemon=True).start()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/update/cancel", methods=["POST"])
+def api_update_cancel():
+    if UPDATE["status"] != "downloading":
+        return jsonify({"ok": False, "error": "No download is running"}), 409
+    _UPD_CANCEL.set()
+    _abort_download()               # a stalled read must not keep the user waiting
+    return jsonify({"ok": True})
+
+
+@app.route("/api/update/status")
+def api_update_status():
+    return jsonify(dict(UPDATE))
+
+
+@app.route("/api/update/apply", methods=["POST"])
+def api_update_apply():
+    """Install the verified download in place of the running program, then restart."""
+    if UPDATE["status"] != "ready":
+        return jsonify({"ok": False, "error": "stale"}), 409
+    exe = _self_exe()
+    if not exe:
+        return jsonify({"ok": False, "error": "demo" if _UPD_RELEASE.get("demo") else "frozen_only"})
+    pending = _UPD_RELEASE.get("pending_path")
+    if UPDATE["manual"] or not pending or not os.path.isfile(pending):
+        return jsonify({"ok": False, "error": "manual",
+                        "folder": os.path.dirname(pending) if pending else _downloads_dir()})
+    try:
+        _swap_update(exe, pending)
+    except Exception as e:
+        UPDATE.update(status="failed", error="install")
+        return jsonify({"ok": False, "error": "install", "detail": str(e)}), 500
+    _relaunch_and_exit(exe)
+    return jsonify({"ok": True})
+
+
 @app.route("/file")
 def api_file():
     folder = request.args.get("folder", "")
@@ -482,6 +1048,15 @@ def _wait_for_server(url, attempts=80):
 
 
 def main():
+    # started by the in-app update: let the previous instance finish exiting
+    # first, so its window is gone, its port is free and its backup is unlocked
+    previous = os.environ.pop(PREVIOUS_PID_VAR, "")
+    if previous.isdigit():
+        _wait_for_process(int(previous))
+
+    # backup / partial download of an earlier update (retried: the previous
+    # instance may still be exiting and holding the file)
+    threading.Thread(target=_cleanup_update_leftovers, daemon=True).start()
     port = _free_port()
     url = f"http://127.0.0.1:{port}"
 
@@ -509,8 +1084,9 @@ def main():
     win_h = min(900, max(680, sh - 80))
     try:
         import webview
-        webview.create_window("SFG Processor", url, width=win_w, height=win_h,
-                              min_size=(1000, 600))
+        webview.create_window(f"SFG Processor v{APP_VERSION}", url,
+                              width=win_w, height=win_h, min_size=(1000, 600))
+        _MAIN_WINDOW[0] = webview.windows[0]   # closed by the in-app update
         webview.start()
     except Exception:
         webbrowser.open(url)

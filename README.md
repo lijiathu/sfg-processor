@@ -36,6 +36,7 @@ Read `.sif`/`.asc`/`.txt` spectra · auto-detect reference & samples · backgrou
 - **Publication-grade figures** — scatter points + smooth fit curve, Helvetica typography, thin axes, no grid. Y-axis auto-scales to the fit, so a single noise spike can't squash the figure.
 - **Always-on full-range figure** — every run emits a full-range normalised plot, plus one zoomed plot for each wavenumber window you select.
 - **Refined interface** — a clean desktop-window UI with a native folder picker, live progress bar, inline result gallery, and an EN / 中文 language toggle.
+- **Version label and in-app updates** — the footer shows the running version; "Check for updates" compares it with the latest GitHub release and, after your confirmation, downloads the new program, verifies it and restarts (needs access to GitHub).
 - **Standalone executable** — package it as a single Windows `.exe`; recipients need no Python.
 
 ## 📦 Installation
@@ -44,6 +45,7 @@ Read `.sif`/`.asc`/`.txt` spectra · auto-detect reference & samples · backgrou
 
 1. Download `SFG_Processor.exe` from the [latest Release](../../releases).
 2. Double-click to run. A browser window opens automatically.
+3. To upgrade later, use **Check for updates** in the app's footer (needs access to GitHub).
 
 ### Option B — Run from source
 

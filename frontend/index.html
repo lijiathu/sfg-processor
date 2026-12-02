@@ -227,6 +227,33 @@
     font-family:"JetBrains Mono",monospace;font-size:10.5px;color:var(--ink-3);letter-spacing:.04em}
   footer a{color:var(--accent);text-decoration:none;cursor:pointer}
   footer a:hover{text-decoration:underline}
+  footer .ver{color:var(--ink-2);font-weight:500}
+  footer a.upd-hot{color:var(--accent-2);font-weight:600}
+
+  /* in-app update: dialog uses the same card as the help box */
+  .upd-box{background:var(--card);border-radius:6px;max-width:470px;width:100%;
+    padding:26px 32px 24px;position:relative;box-shadow:0 30px 80px -20px #000;
+    font-size:13.5px;line-height:1.6}
+  .upd-title{font-family:"Fraunces",serif;font-weight:600;font-size:19px;letter-spacing:-.2px;
+    margin:0 0 4px;padding-right:28px}
+  .upd-meta{font-family:"JetBrains Mono",monospace;font-size:12px;color:var(--ink-2);
+    margin:0 0 14px;letter-spacing:.02em}
+  .upd-meta b{color:var(--accent-2);font-weight:600}
+  footer #upd-link{padding:8px 6px;margin:-8px -6px}   /* larger hit area, same look */
+  .upd-notes{background:#fff;border:1px solid var(--rule-2);border-radius:3px;padding:12px 16px;
+    margin:0 0 6px;max-height:230px;overflow:auto;color:var(--ink-2);font-size:12.5px;
+    line-height:1.65;white-space:pre-wrap}
+  .upd-notes b{color:var(--ink);font-weight:600}
+  .upd-link{display:inline-block;margin-top:6px;font-size:12.5px;color:var(--accent);
+    text-decoration:none;cursor:pointer}
+  .upd-link:hover{text-decoration:underline}
+  .upd-box .progress{margin-top:4px}
+  .upd-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
+  .upd-msg{margin:2px 0 0}
+  .upd-msg.ok{color:var(--ok)}
+  .upd-msg.err{color:var(--danger)}
+  .upd-demo{font-family:"JetBrains Mono",monospace;font-size:10px;letter-spacing:.14em;color:#fff;
+    background:var(--accent-2);padding:1px 8px;border-radius:9px;margin-left:10px;vertical-align:3px}
 
   @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
   .rise{animation:rise .6s cubic-bezier(.2,.7,.2,1) both}
@@ -344,7 +371,7 @@
   </section>
 
   <footer class="rise d4">
-    <span>SFG Processor · Li Jia · 2026 · <a href="#" id="gh-link">GitHub ↗</a> · <a href="#" id="rel-link" data-i18n="t_updates">Updates ↗</a></span>
+    <span>SFG Processor <span class="ver" id="appver">v—</span> · Li Jia · 2026 · <a href="#" id="gh-link">GitHub ↗</a> · <a href="#" id="upd-link" data-i18n="t_check_update">Check for updates</a></span>
     <span data-i18n="t_footer_right">read · denoise · normalize · fit</span>
   </footer>
 </div>
@@ -355,6 +382,12 @@
   <div class="help-box">
     <button class="help-close" id="helpclose">✕</button>
     <div id="helpcontent"></div>
+  </div>
+</div>
+<div class="modal" id="updmodal">
+  <div class="upd-box">
+    <button class="help-close" id="updclose">✕</button>
+    <div id="updcontent"></div>
   </div>
 </div>
 
@@ -383,13 +416,36 @@ const I18N = {
     t_gallery_empty:"Run Process & Plot to see the figures here.",
     t_refit:"Re-fit (new peak centres)", t_openfolder:"Open Output Folder",
     t_rescan:"Folder changed — rescanning…",
-    t_updates:"Updates ↗", t_footer_right:"read · denoise · normalize · fit",
+    t_footer_right:"read · denoise · normalize · fit",
     t_detecting:"Detecting…", t_processing:"Processing…", t_done:"Done", t_refit_done:"Re-fit done ✦",
     t_refitting:"Re-fitting…", t_pick_folder:"Pick a folder in the dialog…", t_process_first:"Process first",
     t_cancel:"✕ Cancel", t_cancelling:"Cancelling…", t_cancelled:"Cancelled",
     t_multi_head:"One experiment per subfolder · pick its reference:",
     t_no_ref:"no reference", t_no_ref_any:"No subfolder holds a reference + a test sample",
-    t_skipped:"Skipped", t_no_figs:"No figures for the selected ranges"
+    t_skipped:"Skipped", t_no_figs:"No figures for the selected ranges",
+    /* version + in-app update */
+    t_check_update:"Check for updates", t_checking:"Checking…",
+    t_uptodate:"You're up to date · {v}",
+    t_upd_new_title:"Update available", t_upd_current:"Current", t_upd_latest:"Latest",
+    t_upd_notes_link:"Release notes ↗", t_upd_later:"Later", t_upd_now:"Update now",
+    t_upd_dl_title:"Updating to {v}…", t_upd_dl_short:"Downloading {p}%",
+    t_upd_retrying:"Connection lost — retrying ({n})…",
+    t_upd_ready_title:"Download complete", t_upd_ready_body:"The file is verified. Restart to finish the update.",
+    t_upd_restart_later:"Restart later", t_upd_restart:"Restart now",
+    t_upd_ready_short:"Restart to update", t_upd_new_short:"New version {v}",
+    t_upd_manual:"The program's folder is read-only, so the new version was saved to your Downloads folder. Close the app, then replace the old file with it.",
+    t_upd_open_folder:"Open Downloads folder",
+    t_upd_done_title:"Ready to install",
+    t_upd_done:"Downloaded and verified. In the packaged app this step replaces the program and restarts it.",
+    t_upd_restarting:"Restarting…", t_upd_close:"Close",
+    t_upd_failed_title:"Update failed", t_upd_retry:"Retry",
+    t_upd_e_network:"Could not reach GitHub — check your connection and try again.",
+    t_upd_e_rate:"Too many requests — try again a little later.",
+    t_upd_e_info:"The version information could not be read — try again later.",
+    t_upd_e_stale:"Check for updates again first.",
+    t_upd_e_verify:"The downloaded file failed verification. The update was discarded; the current version is untouched.",
+    t_upd_e_download:"The download was interrupted; the current version is untouched. You can retry.",
+    t_upd_e_install:"The program file could not be replaced; the current version is untouched."
   },
   zh:{
     t_app_title:"和频光谱工坊", t_app_kicker:"SFG 振动光谱 · 光谱工作室",
@@ -407,16 +463,40 @@ const I18N = {
     t_gallery_empty:"点击「处理并出图」在此查看结果图。",
     t_refit:"重新拟合（新峰位）", t_openfolder:"打开输出文件夹",
     t_rescan:"文件夹已更改——正在重新扫描…",
-    t_updates:"更新 ↗", t_footer_right:"读取 · 去噪 · 归一化 · 拟合",
+    t_footer_right:"读取 · 去噪 · 归一化 · 拟合",
     t_detecting:"识别中…", t_processing:"处理中…", t_done:"完成", t_refit_done:"重新拟合完成 ✦",
     t_refitting:"重新拟合中…", t_pick_folder:"在弹窗中选择文件夹…", t_process_first:"请先处理一次",
     t_cancel:"✕ 取消", t_cancelling:"取消中…", t_cancelled:"已取消",
     t_multi_head:"每个子文件夹独立处理 · 下拉确认参考样品：",
     t_no_ref:"缺参考", t_no_ref_any:"没有子文件夹同时具备参考样品和测试样品",
-    t_skipped:"已跳过", t_no_figs:"所选波数段没有生成图"
+    t_skipped:"已跳过", t_no_figs:"所选波数段没有生成图",
+    /* 版本与更新 */
+    t_check_update:"检查更新", t_checking:"正在检查…",
+    t_uptodate:"已是最新版本 · {v}",
+    t_upd_new_title:"发现新版本", t_upd_current:"当前", t_upd_latest:"最新",
+    t_upd_notes_link:"发布说明 ↗", t_upd_later:"稍后", t_upd_now:"立即更新",
+    t_upd_dl_title:"正在更新到 {v}…", t_upd_dl_short:"下载中 {p}%",
+    t_upd_retrying:"连接中断，正在重试（第 {n} 次）…",
+    t_upd_ready_title:"下载完成", t_upd_ready_body:"文件已校验通过，重启软件后完成更新。",
+    t_upd_restart_later:"稍后重启", t_upd_restart:"立即重启",
+    t_upd_ready_short:"重启以完成更新", t_upd_new_short:"新版本 {v}",
+    t_upd_manual:"软件所在文件夹不可写，新版本已保存到「下载」文件夹。请关闭软件后，用它替换原来的程序。",
+    t_upd_open_folder:"打开下载文件夹",
+    t_upd_done_title:"已可以安装",
+    t_upd_done:"已下载并校验通过。在打包好的软件里，这一步会自动替换程序并重启。",
+    t_upd_restarting:"正在重启…", t_upd_close:"关闭",
+    t_upd_failed_title:"更新失败", t_upd_retry:"重试",
+    t_upd_e_network:"暂时连不上 GitHub，请检查网络后重试。",
+    t_upd_e_rate:"查询太频繁，请过一会儿再试。",
+    t_upd_e_info:"没能读取到版本信息，请稍后重试。",
+    t_upd_e_stale:"请先重新检查更新。",
+    t_upd_e_verify:"下载的文件校验未通过，本次更新已放弃，当前版本不受影响。",
+    t_upd_e_download:"下载中断，当前版本不受影响，可以重试。",
+    t_upd_e_install:"替换程序文件失败，当前版本不受影响。"
   }
 };
-let LANG = localStorage.getItem("sfg_lang") || "en";
+/* ?lang=zh|en opens this page in that language (the saved choice is untouched) */
+let LANG = new URLSearchParams(location.search).get("lang") || localStorage.getItem("sfg_lang") || "en";
 function T(k){ return (I18N[LANG] && I18N[LANG][k]) || (I18N.en[k]) || k; }
 function applyLang(){
   document.querySelectorAll("[data-i18n]").forEach(e=>{ e.innerHTML = T(e.dataset.i18n); });
@@ -426,6 +506,8 @@ function applyLang(){
   // keep the cancel label if a job is running (data-i18n would reset it)
   const rb = document.getElementById("run");
   if(rb && rb.classList.contains("cancel")) rb.innerHTML = T("t_cancel");
+  updFooter();                                   // footer status follows the language
+  if(updModal.classList.contains("show")) updRender(true);
 }
 $("#langbtn").onclick = ()=>{ LANG = LANG==="en"?"zh":"en"; localStorage.setItem("sfg_lang",LANG); applyLang(); applyHelp(); };
 const HELP = {
@@ -478,6 +560,7 @@ const HELP = {
       <li><b>多文件夹没出结果</b> → 子文件夹需同时含参考样品和测试样品，缺参考的会被跳过并提示。</li>
       <li><b>图片不显示</b> → .txt/.asc 确认是有效两列格式；.sif 需在 Solis 里做过波长定标。</li>
       <li><b>拟合不好</b> → 手填更准的峰位再重新拟合，或增删峰数量；不需要拟合时直接关掉 χ² 拟合开关。</li>
+      <li><b>怎么升级</b> → 点页脚的「检查更新」：有新版本时选「立即更新」，软件会下载、校验，然后自动重启完成。</li>
     </ul>`,
   en:`<h3>How to use</h3>
     <h4>1. Data preparation</h4>
@@ -528,9 +611,232 @@ const HELP = {
       <li><b>Multi-folder run produced nothing</b> → each subfolder needs a reference plus a test sample; folders lacking one are skipped with a notice.</li>
       <li><b>Image not showing</b> → confirm valid .txt two-column data.</li>
       <li><b>Poor fit</b> → enter more accurate peak centres and Re-fit, or add/remove peaks; if you don't need the fit at all, just leave the χ² fit switch off.</li>
+      <li><b>How to update</b> → use "Check for updates" in the footer; with a new version choose "Update now" — the app downloads, verifies and restarts by itself.</li>
     </ul>`
 };
 function applyHelp(){ const c=$("#helpcontent"); if(c) c.innerHTML = HELP[LANG] || HELP.en; }
+
+/* ── version + check for updates ─────────────────────────────────────────────
+   Footer link → "up to date" toast, or a dialog offering the new version.
+   Closing the dialog never cancels a download: the footer keeps showing it. */
+const DEMO = new URLSearchParams(location.search).get("demo") || "";  // web-version preview only
+const AUTO = new URLSearchParams(location.search).get("auto") || "";   // preview: open a given state
+const updLink = $("#upd-link"), updModal = $("#updmodal"), updContent = $("#updcontent");
+const UPD = {state:"idle", info:null, timer:null, pct:0, got:0, total:0, msg:"", demo:false,
+             manual:false, folder:"", retrying:0};
+const vtag = v => v ? (((""+v)[0]==="v") ? ""+v : "v"+v) : "";
+const mb = b => (b/1048576).toFixed(1);
+const esc = s => (""+s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fill = (k,vars) => T(k).replace(/\{(\w+)\}/g, (_,n)=> (vars && vars[n]!==undefined) ? vars[n] : "");
+const UPD_ERR = {network:"t_upd_e_network", rate:"t_upd_e_rate", http:"t_upd_e_info",
+  parse:"t_upd_e_info", noasset:"t_upd_e_info", stale:"t_upd_e_stale", busy:"t_upd_e_stale",
+  verify:"t_upd_e_verify", download:"t_upd_e_download", install:"t_upd_e_install"};
+const updErr = code => T(UPD_ERR[code] || "t_upd_e_network");
+
+/* release notes are markdown: show the first lines as plain text (headings
+   bold, bullets kept); the "Release notes" link has the full text */
+function notesToHtml(md){
+  if(!md) return "";
+  const lines = (""+md).replace(/\r/g,"").split("\n").map(l=>l.trim());
+  const out=[];
+  lines.forEach((l,i)=>{
+    if(l==="" && (i===0 || lines[i-1]==="")) return;              // collapse blank lines
+    const head = l.startsWith("#");
+    if(head) l = l.replace(/^#+\s*/,"");
+    else if(l.startsWith("- ") || l.startsWith("* ")) l = "• "+l.slice(2);
+    l = l.replace(/\[([^\]]+)\]\([^)]*\)/g,"$1").replace(/`/g,"").replace(/\*\*/g,"").trim();
+    if(!l) return;
+    out.push(head ? "<b>"+esc(l)+"</b>" : esc(l));
+  });
+  if(out.length>8) out.splice(7, out.length-7, "…");
+  return out.join("\n");
+}
+
+function updFooter(){
+  const s = UPD.state;
+  updLink.classList.toggle("upd-hot", s==="available" || s==="downloading" || s==="ready");
+  updLink.textContent =
+    s==="checking"    ? T("t_checking") :
+    s==="downloading" ? fill("t_upd_dl_short",{p:UPD.pct}) :
+    s==="ready"       ? T("t_upd_ready_short") :
+    s==="available"   ? fill("t_upd_new_short",{v:vtag(UPD.info && UPD.info.latest)}) :
+                        T("t_check_update");
+}
+
+async function updCheck(){
+  if(UPD.state==="downloading"){ updRender(true); return; }
+  UPD.state="checking"; updFooter();
+  let r;
+  try{ r = await fetch("/api/update/check" + (DEMO ? "?demo="+encodeURIComponent(DEMO) : "")).then(x=>x.json()); }
+  catch(e){ r = {ok:false, error:"network"}; }
+  if(!r.ok){
+    if(r.error==="busy"){                       // a download is already running (e.g. after a reload)
+      await updRestore();
+      if(UPD.state==="downloading"){ updRender(true); return; }
+    }
+    UPD.state="failed"; UPD.msg=updErr(r.error); UPD.info=null; UPD.demo = DEMO==="update";
+    updFooter(); updRender(true); return;
+  }
+  UPD.demo = !!r.demo;
+  if(!r.has_update){ UPD.state="idle"; UPD.info=null; updFooter(); toast(fill("t_uptodate",{v:vtag(r.current)})); return; }
+  UPD.info=r; UPD.state="available"; updFooter(); updRender(true);
+}
+
+async function updDownload(){
+  if(!UPD.info) return;
+  UPD.state="downloading"; UPD.pct=0; UPD.got=0; UPD.total=UPD.info.size||0;
+  UPD.manual=false; UPD.folder=""; updFooter(); updRender(true);
+  let r;
+  try{ r = await fetch("/api/update/download",{method:"POST"}).then(x=>x.json()); }
+  catch(e){ r = {ok:false, error:"download"}; }
+  if(!r.ok){ UPD.state="failed"; UPD.msg=updErr(r.error); updFooter(); updRender(true); return; }
+  clearInterval(UPD.timer);
+  UPD.timer = setInterval(updPoll, 300);
+}
+
+function updPoll(){
+  fetch("/api/update/status").then(x=>x.json()).then(s=>{
+    if(UPD.state!=="downloading") return;
+    UPD.got = s.received||0; if(s.size) UPD.total = s.size; UPD.retrying = s.retrying||0;
+    UPD.pct = UPD.total ? Math.min(100, Math.round(UPD.got/UPD.total*100)) : 0;
+    updFooter();
+    if(s.status==="downloading"){ updRender(); return; }
+    clearInterval(UPD.timer); UPD.timer=null;
+    if(s.status==="ready"){ UPD.state="ready"; UPD.manual=!!s.manual; UPD.folder=s.folder||""; }
+    else if(s.status==="cancelled"){ UPD.state="available"; toast(T("t_cancelled")); }
+    else { UPD.state="failed"; UPD.msg=updErr(s.error); }
+    updFooter(); updRender(true);
+  }).catch(()=>{});
+}
+
+async function updApply(){
+  let r;
+  try{ r = await fetch("/api/update/apply",{method:"POST"}).then(x=>x.json()); }
+  catch(e){ r = {ok:true, closing:true}; }        // the window closes before the answer
+  if(r.ok || r.error==="demo" || r.error==="frozen_only"){                       // arrives: that is success
+    UPD.state = r.ok ? "restarting" : "done";
+  }else if(r.error==="manual"){
+    UPD.manual=true; UPD.folder=r.folder||"";
+  }else{
+    UPD.state="failed"; UPD.msg=updErr(r.error);
+  }
+  updFooter(); updRender(true);
+}
+
+function updClose(){
+  if(UPD.state==="done" || UPD.state==="restarting"){ UPD.state="idle"; UPD.info=null; updFooter(); }
+  updModal.classList.remove("show");
+}
+
+/* one renderer for every state of the dialog */
+let updShown = null;
+function updLive(){                                   // progress only — no re-render flicker
+  const b = $("#updbar"); if(!b) return;
+  b.style.width = UPD.pct+"%";
+  $("#updpct").textContent = UPD.pct+"%";
+  $("#updstat").textContent = UPD.got ? `${mb(UPD.got)} / ${mb(UPD.total)} MB` : "…";
+  if(UPD.retrying > 0) $("#updstat").textContent += " · " + fill("t_upd_retrying",{n:UPD.retrying});   // link dropped: resuming
+}
+function updRender(force){
+  if(!force && updShown===UPD.state && UPD.state==="downloading"){ updLive(); return; }
+  updShown = UPD.state;
+  const s=UPD.state, i=UPD.info||{}, tag = UPD.demo ? `<span class="upd-demo">DEMO</span>` : "";
+  const meta = `<p class="upd-meta">${T("t_upd_current")} <b>${vtag(i.current)}</b> → ${T("t_upd_latest")} <b>${vtag(i.latest)}</b>${i.size?` · ${mb(i.size)} MB`:""}</p>`;
+  let h="";
+  if(s==="available"){
+    h = `<h3 class="upd-title">${T("t_upd_new_title")}${tag}</h3>${meta}
+      <div class="upd-notes">${notesToHtml(i.notes)}</div>
+      <a class="upd-link" href="#" id="upd-notes-link">${T("t_upd_notes_link")}</a>
+      <div class="upd-actions">
+        <button class="btn-tiny btn-ghost" id="upd-later">${T("t_upd_later")}</button>
+        <button class="btn-tiny" id="upd-now">${T("t_upd_now")}</button>
+      </div>`;
+  }else if(s==="downloading"){
+    h = `<h3 class="upd-title">${fill("t_upd_dl_title",{v:vtag(i.latest)})}${tag}</h3>${meta}
+      <div class="progress"><div class="bar"><i id="updbar" style="width:${UPD.pct}%"></i></div>
+        <div class="status"><span id="updstat"></span><span class="pct" id="updpct">${UPD.pct}%</span></div></div>
+      <div class="upd-actions"><button class="btn-tiny btn-ghost" id="upd-cancel">${T("t_cancel")}</button></div>`;
+  }else if(s==="ready"){
+    h = UPD.manual
+      ? `<h3 class="upd-title">${T("t_upd_ready_title")}${tag}</h3>
+         <p class="upd-msg ok">${T("t_upd_manual")}</p>
+         <div class="upd-actions">
+           <button class="btn-tiny btn-ghost" id="upd-close">${T("t_upd_close")}</button>
+           <button class="btn-tiny" id="upd-open">${T("t_upd_open_folder")}</button>
+         </div>`
+      : `<h3 class="upd-title">${T("t_upd_ready_title")}${tag}</h3>
+         <p class="upd-msg ok">${fill("t_upd_ready_body",{v:vtag(i.latest)})}</p>
+         <div class="upd-actions">
+           <button class="btn-tiny btn-ghost" id="upd-close">${T("t_upd_restart_later")}</button>
+           <button class="btn-tiny" id="upd-restart">${T("t_upd_restart")}</button>
+         </div>`;
+  }else if(s==="done" || s==="restarting"){
+    h = `<h3 class="upd-title">${T("t_upd_done_title")}${tag}</h3>
+         <p class="upd-msg ok">${T(s==="restarting" ? "t_upd_restarting" : "t_upd_done")}</p>
+         ${s==="done" ? `<div class="upd-actions"><button class="btn-tiny" id="upd-close">${T("t_upd_close")}</button></div>` : ""}`;
+  }else if(s==="failed"){
+    h = `<h3 class="upd-title">${T("t_upd_failed_title")}${tag}</h3>
+         <p class="upd-msg err">${esc(UPD.msg)}</p>
+         <div class="upd-actions">
+           <button class="btn-tiny btn-ghost" id="upd-close">${T("t_upd_close")}</button>
+           <button class="btn-tiny" id="upd-retry">${T("t_upd_retry")}</button>
+         </div>`;
+  }
+  updContent.innerHTML = h;
+  if(s==="downloading") updLive();
+  updModal.classList.add("show");
+}
+
+updContent.addEventListener("click",(e)=>{
+  const id = e.target.id;
+  if(id==="upd-now") updDownload();
+  else if(id==="upd-later" || id==="upd-close") updClose();
+  else if(id==="upd-cancel") fetch("/api/update/cancel",{method:"POST"});
+  else if(id==="upd-restart") updApply();
+  else if(id==="upd-retry"){ if(UPD.info) updDownload(); else updCheck(); }
+  else if(id==="upd-notes-link"){ e.preventDefault(); openUrl((UPD.info && UPD.info.url) || "https://github.com/lijiathu/sfg-processor/releases"); }
+  else if(id==="upd-open"){ fetch("/api/open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({folder:UPD.folder, mode:"multi"})}); }  // the folder itself, never a "processed" child
+});
+updLink.onclick = (e)=>{
+  e.preventDefault();
+  if(UPD.state==="available" || UPD.state==="ready" || UPD.state==="downloading"){ updRender(true); return; }
+  updCheck();
+};
+$("#updclose").onclick = updClose;
+updModal.addEventListener("click",(e)=>{ if(e.target.id==="updmodal") updClose(); });
+document.addEventListener("keydown",(e)=>{ if(e.key==="Escape") updClose(); });
+updFooter();
+/* running version → footer */
+fetch("/api/status").then(r=>r.json()).then(s=>{ $("#appver").textContent = vtag(s.version); }).catch(()=>{});
+/* pick up an update that was already under way (e.g. the page was reloaded) */
+async function updRestore(){
+  let s;
+  try{ s = await fetch("/api/update/status").then(x=>x.json()); }catch(e){ return; }
+  if(s.status!=="downloading" && s.status!=="ready" && s.status!=="available") return;
+  UPD.info = {current:s.current, latest:s.latest, notes:s.notes, url:s.url, published:s.published, size:s.size};
+  UPD.demo = !!s.demo; UPD.manual = !!s.manual; UPD.folder = s.folder||""; UPD.verified = !!s.verified;
+  UPD.got = s.received||0; UPD.total = s.size||0;
+  UPD.pct = UPD.total ? Math.min(100, Math.round(UPD.got/UPD.total*100)) : 0;
+  UPD.state = s.status;
+  if(s.status==="downloading"){ clearInterval(UPD.timer); UPD.timer = setInterval(updPoll, 300); }
+  updFooter();
+}
+updRestore();
+/* preview helper: ?demo=update&auto=check|download|ready|done opens the dialog in that state */
+if(DEMO && AUTO){
+  setTimeout(async ()=>{
+    await updCheck();
+    if(AUTO==="download" || AUTO==="ready" || AUTO==="done"){
+      await updDownload();
+      if(AUTO==="done"){
+        const t0 = Date.now();
+        while(UPD.state==="downloading" && Date.now()-t0 < 60000) await new Promise(r=>setTimeout(r, 200));
+        if(UPD.state==="ready") await updApply();
+      }
+    }
+  }, 300);
+}
+
 applyLang(); applyHelp();
 const results = $("#results"), gallery = $("#gallery");
 const toastEl = $("#toast");
@@ -795,7 +1101,6 @@ $("#helpmodal").addEventListener("click",(e)=>{ if(e.target.id==="helpmodal") $(
 /* footer links open in the system browser via backend */
 const openUrl=(u)=>fetch("/api/openurl",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:u})});
 $("#gh-link").onclick=(e)=>{e.preventDefault();openUrl("https://github.com/lijiathu/sfg-processor");};
-$("#rel-link").onclick=(e)=>{e.preventDefault();openUrl("https://github.com/lijiathu/sfg-processor/releases");};
 $("#modal").onclick=()=>$("#modal").classList.remove("show");
 document.addEventListener("keydown",(e)=>{ if(e.key==="Escape") $("#modal").classList.remove("show"); });
 </script>

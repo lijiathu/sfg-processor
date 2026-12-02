@@ -4,7 +4,7 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [1.6.0] — 2026-11-23
+## [1.6.0] — 2026-12-02
 
 ### Added
 - **Andor `.sif` camera originals are read directly** — the wavelength axis
@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   at `sif_parser/` — no extra pip dependency.
 - **Andor `.asc` Solis exports** are accepted (tab-separated, trailing
   whitespace tolerated).
+- **Version label + in-app update check** — the footer shows the running
+  version. "Check for updates" compares it with the latest GitHub release and,
+  after confirmation, downloads the new program (an interrupted link is resumed,
+  not restarted), verifies it against the published SHA-256, swaps it in and
+  restarts. Nothing is replaced until a verified download is complete, and any
+  failure leaves the current version untouched (needs access to GitHub).
+- **In-app help explains the interface-naming rule** — test samples are named
+  after the interface measured (`medium1-medium2`, in the order the beams enter
+  the media); the single hyphen marks the interface.
 
 ### Changed
 - Duplicate handling: when the same stem exists in several formats
