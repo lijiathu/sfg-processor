@@ -4,6 +4,15 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.7.0] — 2026-12-21
+
+### Changed
+- **More background-name spellings are recognised** — besides `NoVis`, a
+  background is now also identified by `NoIR`, `BG`, `bkg` or `background`
+  (case-insensitive, matched as a whole flag token). Everything else is
+  unchanged: the background still pairs with the sample that shares its
+  remaining flags, and Solis `*_BGsub` files are not affected.
+
 ## [1.6.0] — 2026-12-02
 
 ### Added

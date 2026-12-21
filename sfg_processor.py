@@ -32,6 +32,13 @@ DATA_EXTENSIONS = (".sif", ".asc", ".txt")
 # in software).  Such files are skipped when the raw counterpart exists.
 _DERIVED_FLAGS = {"bgsub"}
 
+# Filename flags marking a background spectrum.  Case-insensitive,
+# whole-token match (a flag token is compared as a whole, so "bg" never
+# collides with "bgsub").  "novis" is the lab's original Solis convention
+# and "noir" its IR-blocked counterpart; bg/bkg/background are the common
+# standard abbreviations (IUCr CIF-recommended).
+BACKGROUND_FLAGS = {"novis", "noir", "bg", "bkg", "background"}
+
 
 def parse_filename(fn_stem):
     """
@@ -42,7 +49,7 @@ def parse_filename(fn_stem):
     purely numeric as the wavenumber; everything before it is the sample
     name, everything after it is flags.
 
-    Returns: (sample, wavenumber, flags_without_novis, is_background)
+    Returns: (sample, wavenumber, flags_without_background, is_background)
     """
     parts = fn_stem.split("_")
     if len(parts) < 2:
@@ -57,8 +64,8 @@ def parse_filename(fn_stem):
     sample = "_".join(parts[:wave_idx])
     wave = int(parts[wave_idx])
     flags = parts[wave_idx + 1:]
-    is_background = any(f.lower() == "novis" for f in flags)
-    other_flags = [f for f in flags if f.lower() != "novis"]
+    is_background = any(f.lower() in BACKGROUND_FLAGS for f in flags)
+    other_flags = [f for f in flags if f.lower() not in BACKGROUND_FLAGS]
     return sample, wave, other_flags, is_background
 
 
@@ -117,7 +124,7 @@ def scan_folder(folder_path):
         })
 
     # Drop Solis-derived BGsub files whose raw counterpart exists — the raw
-    # file (with its own NoVis background) is what the pipeline wants; the
+    # file (with its own matched background) is what the pipeline wants; the
     # BGsub export would otherwise re-appear as a second signal column.
     has_raw = {(m["sample"], m["wave"]) for m in meta_list
                if not m["is_background"]

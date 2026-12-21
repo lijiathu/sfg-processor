@@ -472,8 +472,8 @@ class TestVersionAndUpdate:
     """Version label, update check against GitHub, and the download → verify →
     install state machine. No network: GitHub and the download are faked."""
 
-    RELEASE = {"latest": "1.6.1", "notes": "## Added\n- something", "url":
-               "https://github.com/lijiathu/sfg-processor/releases/tag/v1.6.1",
+    RELEASE = {"latest": "1.7.1", "notes": "## Added\n- something", "url":
+               "https://github.com/lijiathu/sfg-processor/releases/tag/v1.7.1",
                "published": "2026-12-02", "size": 124556015,
                "asset_url": "https://example.invalid/SFG_Processor.exe",
                "digest": None, "sha_url": None, "demo": False}
@@ -505,7 +505,7 @@ class TestVersionAndUpdate:
         monkeypatch.setattr(sfg_app, "_latest_release", lambda: dict(self.RELEASE))
         r = client.get("/api/update/check").get_json()
         assert r["ok"] and r["has_update"] is True
-        assert (r["current"], r["latest"], r["size"]) == (APP_VERSION, "1.6.1", self.RELEASE["size"])
+        assert (r["current"], r["latest"], r["size"]) == (APP_VERSION, "1.7.1", self.RELEASE["size"])
         s = client.get("/api/update/status").get_json()
         assert s["status"] == "available" and s["url"] == self.RELEASE["url"]
 
@@ -579,7 +579,7 @@ class TestVersionAndUpdate:
         time.sleep(0.35)
         s = client.get("/api/update/status").get_json()
         assert s["status"] == "downloading" and s["demo"] is True
-        assert (s["current"], s["latest"], s["size"]) == (APP_VERSION, "1.6.1", 124556015)
+        assert (s["current"], s["latest"], s["size"]) == (APP_VERSION, "1.7.1", 124556015)
         assert 0 < s["received"] < s["size"]
         assert client.get("/api/update/check?demo=update").get_json() == {"ok": False, "error": "busy"}
         client.post("/api/update/cancel")
@@ -604,8 +604,8 @@ class TestVersionAndUpdate:
         s = _wait_update(client, "ready")
         assert s["verified"] is True and s["manual"] is True
         assert s["received"] == s["size"] == len(payload)
-        assert (downloads / "SFG_Processor_v1.6.1.exe").read_bytes() == payload
-        assert [p.name for p in downloads.iterdir()] == ["SFG_Processor_v1.6.1.exe"]   # no half-file left
+        assert (downloads / "SFG_Processor_v1.7.1.exe").read_bytes() == payload
+        assert [p.name for p in downloads.iterdir()] == ["SFG_Processor_v1.7.1.exe"]   # no half-file left
         # nothing is replaced while running from source; a second apply is refused
         # only after the state moves on — here the download is simply reusable
         assert client.post("/api/update/apply").get_json() == {"ok": False, "error": "frozen_only"}
@@ -650,7 +650,7 @@ class TestVersionAndUpdate:
         assert s["error"] is None and list(downloads.iterdir()) == []     # nothing half-written left
         assert client.post("/api/update/download").get_json() == {"ok": True}
         assert _wait_update(client, "ready")["verified"] is True
-        assert (downloads / "SFG_Processor_v1.6.1.exe").read_bytes() == payload
+        assert (downloads / "SFG_Processor_v1.7.1.exe").read_bytes() == payload
         assert calls == [None, None]                   # nothing had been received, so no resume
 
     def test_cancel_stops_a_download_that_is_still_receiving_data(self, client, monkeypatch, tmp_path):
@@ -694,7 +694,7 @@ class TestVersionAndUpdate:
         s = _wait_update(client, "cancelled", timeout=5)
         assert time.time() - t0 < 2 and s["received"] < 2_000_000
         assert trickle.left > 0                                            # stopped mid-transfer
-        assert [p.name for p in downloads.iterdir()] == ["SFG_Processor_v1.6.1.exe.download"]   # kept to resume
+        assert [p.name for p in downloads.iterdir()] == ["SFG_Processor_v1.7.1.exe.download"]   # kept to resume
 
     def test_download_resumes_after_the_link_drops(self, client, monkeypatch, tmp_path):
         """A connection that breaks off is resumed from the bytes on disk."""
@@ -707,7 +707,7 @@ class TestVersionAndUpdate:
         client.post("/api/update/download")
         s = _wait_update(client, "ready")
         assert s["verified"] is True and s["received"] == len(payload)
-        assert (downloads / "SFG_Processor_v1.6.1.exe").read_bytes() == payload
+        assert (downloads / "SFG_Processor_v1.7.1.exe").read_bytes() == payload
         assert flaky.requests == [None, "bytes=80000-"]                  # resumed, not restarted
 
     def test_download_starts_over_when_the_server_ignores_range(self, client, monkeypatch, tmp_path):
@@ -720,7 +720,7 @@ class TestVersionAndUpdate:
         client.post("/api/update/download")
         s = _wait_update(client, "ready")
         assert s["verified"] is True
-        assert (downloads / "SFG_Processor_v1.6.1.exe").read_bytes() == payload
+        assert (downloads / "SFG_Processor_v1.7.1.exe").read_bytes() == payload
         assert flaky.requests == [None, "bytes=50000-"]
 
     def test_download_resumes_when_the_link_closes_without_an_error(self, client, monkeypatch, tmp_path):
@@ -735,7 +735,7 @@ class TestVersionAndUpdate:
         client.post("/api/update/download")
         s = _wait_update(client, "ready")
         assert s["verified"] is True and s["received"] == len(payload)
-        assert (downloads / "SFG_Processor_v1.6.1.exe").read_bytes() == payload
+        assert (downloads / "SFG_Processor_v1.7.1.exe").read_bytes() == payload
         assert quiet.requests == [None, "bytes=70000-"]
 
     def test_download_gives_up_when_nothing_arrives(self, client, monkeypatch, tmp_path):
@@ -805,7 +805,7 @@ class TestVersionAndUpdate:
         client.post("/api/update/download")
         s = _wait_update(client, "ready")
         assert s["manual"] is True and s["folder"] == str(downloads)
-        assert (downloads / "SFG_Processor_v1.6.1.exe").read_bytes() == payload
+        assert (downloads / "SFG_Processor_v1.7.1.exe").read_bytes() == payload
         assert list(program.iterdir()) == [exe]        # nothing written next to the program
         r = client.post("/api/update/apply").get_json()
         assert r == {"ok": False, "error": "manual", "folder": str(downloads)}
@@ -852,7 +852,7 @@ class TestVersionAndUpdate:
         """?demo=update simulates a newer release for trying the dialog."""
         monkeypatch.setenv("SFG_UPDATE_DEMO_SECONDS", "0.3")
         r = client.get("/api/update/check?demo=update").get_json()
-        assert r["has_update"] and r["demo"] and r["latest"] == "1.6.1"
+        assert r["has_update"] and r["demo"] and r["latest"] == "1.7.1"
         client.post("/api/update/download")
         s = _wait_update(client, "ready")
         assert s["verified"] and s["pending_name"] == ""     # nothing is written to disk

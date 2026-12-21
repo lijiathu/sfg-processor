@@ -9,7 +9,7 @@
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Python](https://img.shields.io/badge/python-3.8+-blue.svg)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)
-![Status](https://img.shields.io/badge/status-v1.6.0-success.svg)
+![Status](https://img.shields.io/badge/status-v1.7.0-success.svg)
 
 [English](README.md) · **简体中文**
 
@@ -28,7 +28,7 @@
 ## ✨ 特性
 
 - **读取 `.sif` / `.asc` / `.txt` 光谱** —— Andor 相机原始文件（`.sif`，波长定标直接读文件头）、Solis ASCII 导出（`.asc`）、两列空白分隔导出（`.txt`）。同一测量存在多种格式时只取优先级最高的一种（`.sif` > `.asc` > `.txt`），原始数据存在时自动跳过 Solis 派生的 `*_BGsub` 导出。
-- **一键批量处理** —— 选定一个实验目录，程序递归找出所有样品、自动匹配每个 `NoVis` 背景，并用**同一个标准样品**（如 quartz）归一化所有测试样品。再也不用手动复制标准数据。
+- **一键批量处理** —— 选定一个实验目录，程序递归找出所有样品、自动匹配每个背景（`NoVis`、`NoIR`、`BG`、`bkg`、`background` 均可），并用**同一个标准样品**（如 quartz）归一化所有测试样品。再也不用手动复制标准数据。
 - **多文件夹批量** —— 上级目录里每个子文件夹各是一个实验，一次运行全部处理：各子文件夹的标准样品自动识别（优先 quartz，可改），`processed/` 输出直接生成在各自数据旁。
 - **波数匹配归一化** —— 测试样品里标准样品缺失的波数自动剔除出归一化（原始数据不动）；最后追加一个 `Matched_norm` 表，每样品 4 列：波数 · 样品匹配 sum · 标准样品匹配 sum · 归一化值。
 - **可选 χ² 拟合与宇宙射线去除** —— 均为开关（默认关闭）。拟合叠加多峰洛伦兹曲线、逐段拟合图与峰表；峰位可手填、可即时重拟合微调。
@@ -98,7 +98,7 @@ python -c "from sfg_processor import process_experiment; process_experiment('exa
 | `sample_water_3400_Purge_NoVis.txt` | sample_water | 3400 | 测试样品背景 |
 
 - **第一个纯数字 token** 是波数；它之前的所有部分是样品名（允许下划线、连字符）。
-- 文件名含 `NoVis` 的，自动作为该样品/波数的背景。
+- 文件名 flag 里含 `NoVis`、`NoIR`、`BG`、`bkg`、`background` 的（不分大小写、按整个 token 匹配），自动作为该样品/波数的背景。
 - 一个标准样品可为同一目录下的多个测试样品归一化。
 - 支持扩展名：`.txt`、`.asc`（Andor Solis 导出）、`.sif`（Andor 相机原始文件——波长轴来自文件内置定标，可直接处理采集电脑里的原始数据）。同名多格式只取优先级最高的（`.sif` > `.asc` > `.txt`）；原始测量存在时跳过 Solis `*_BGsub` 导出。
 
@@ -132,7 +132,7 @@ sfg-processor/
 ```
 .sif/.asc/.txt  →  递归扫描 + 文件名解析
             →  SFG 波长  →  IR 波数 (ν = 1e7·(1/λ_SFG − 1/λ_vis))
-            →  扣除对应 NoVis 背景
+            →  扣除对应背景
             →  各样品去噪分量求和
             →  归一化：测试样品_sum / 标准样品_sum
             →  Excel 工作簿 + 出版级图形（散点 + Savitzky–Golay 拟合）

@@ -42,12 +42,33 @@ class TestParseFilename:
         assert flags == ["Purge"]
         assert is_bg is False
 
-    def test_novis_background(self):
-        sample, wave, flags, is_bg = parse_filename("quartz_3200_Purge_NoVis")
+    @pytest.mark.parametrize("kw", [
+        "NoVis", "novis", "NOVIS",
+        "NoIR", "noir", "NOIR",
+        "BG", "bg", "Bg",
+        "bkg", "BKG",
+        "background", "Background",
+    ])
+    def test_background_keywords(self, kw):
+        """Any recognised background keyword (case-insensitive) marks the
+        file as background and is stripped from the remaining flags."""
+        sample, wave, flags, is_bg = parse_filename(f"quartz_3200_Purge_{kw}")
         assert sample == "quartz"
         assert wave == 3200
         assert flags == ["Purge"]
         assert is_bg is True
+
+    def test_multiple_background_flags(self):
+        sample, wave, flags, is_bg = parse_filename("quartz_3200_Purge_NoVis_BG")
+        assert flags == ["Purge"]
+        assert is_bg is True
+
+    def test_bgsub_flag_is_not_background(self):
+        """Whole-token match: the Solis-derived 'bgsub' flag must never
+        collide with the generic 'bg' background keyword."""
+        sample, wave, flags, is_bg = parse_filename("water_3400_BGsub")
+        assert is_bg is False
+        assert flags == ["BGsub"]
 
     def test_sample_with_dash(self):
         sample, wave, flags, is_bg = parse_filename("Air-Water_3200_Purge")
@@ -314,6 +335,24 @@ class TestWavenumberMatching:
         assert np.allclose(m["water_normalized"].values,
                            xl.parse("water_normalized")["normalized_sum"].values,
                            equal_nan=True)
+
+    def test_generic_bg_keyword_end_to_end(self, tmp_path):
+        """A background named with the generic 'BG' keyword (instead of
+        NoVis) is matched by its remaining flags and subtracted exactly."""
+        import pandas as pd
+        _make_experiment(tmp_path, samples=("quartz",), waves=(3400,))
+        _write_spectrum(tmp_path / "water_3400_Purge.txt", scale=1.0)
+        _write_spectrum(tmp_path / "water_3400_Purge_BG.txt", scale=0.1)
+        excel = process_experiment(str(tmp_path), "quartz",
+                                   x_ranges=[(3100, 3700)])
+        xl = pd.ExcelFile(excel)
+        w = xl.parse("water")
+        raw = read_sfg_data(tmp_path / "water_3400_Purge.txt")
+        bg = read_sfg_data(tmp_path / "water_3400_Purge_BG.txt")
+        expected = (raw["Intensity"] - bg["Intensity"]).mean()
+        assert w["3400"].mean() == pytest.approx(expected, rel=1e-9)
+        # and it was actually subtracted (not the raw spectrum)
+        assert w["3400"].mean() < raw["Intensity"].mean()
 
     def test_second_test_sample_gets_suffixed_reference_column(self, tmp_path):
         """Two test samples against one reference: the first keeps the plain

@@ -5,7 +5,7 @@ abstract: >-
   A desktop application (Flask + web UI, packaged as a standalone Windows
   executable) for batch-processing Sum-Frequency Generation (SFG) vibrational
   spectra. It reads Andor .sif camera originals, .asc and .txt exports,
-  subtracts NoVis backgrounds, normalises test samples against a reference
+  subtracts matched background spectra, normalises test samples against a reference
   (e.g. quartz), and renders publication-style scatter-with-fit figures.
 authors:
   - family-names: "Li"
@@ -20,8 +20,8 @@ keywords:
   - "spectroscopy"
 license: MIT
 type: software
-version: 1.6.0
-date-released: "2026-12-02"
+version: 1.7.0
+date-released: "2026-12-21"
 preferred-citation:
   type: software
   title: "SFG Processor"
